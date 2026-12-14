@@ -14,10 +14,13 @@ export { Mini } from "./share/formats";
 export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedStats; narrative: Narrative | null; onRestart: () => void }) {
   const [formatId, setFormatId] = useState(FORMATS[0].id);
   const [paletteId, setPaletteId] = useState(PALETTES[0].id);
+  // After the AI unlock, both versions stay available: AI-enhanced (default) or the plain stats one.
+  const [plain, setPlain] = useState(false);
+  const enhanced = !!narrative && !plain;
   const format = FORMATS.find((f) => f.id === formatId) ?? FORMATS[0];
   const palette = PALETTES.find((p) => p.id === paletteId) ?? PALETTES[0];
   const slug = s.rangeLabel.replace(/\s+/g, "-").toLowerCase();
-  const { ref, busy, save } = useSaveImage(`ai-wrapped-${slug}-${format.id}-${palette.id}.png`);
+  const { ref, busy, save } = useSaveImage(`ai-wrapped-${slug}-${format.id}-${palette.id}${enhanced ? "-ai" : ""}.png`);
 
   return (
     <>
@@ -32,14 +35,29 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
               style={{ background: palette.background, textShadow: "0 1px 2px rgba(0,0,0,0.18)" }}
             >
               <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-white/80">AI Wrapped · {s.rangeLabel}</p>
-              {format.render({ s, narrative })}
+              {format.render({ s, narrative: enhanced ? narrative : null })}
               <p className="absolute bottom-3 left-5 right-5 text-[9px] text-white/75">*estimated · made with AI Wrapped</p>
             </div>
           </div>
 
           <div className="flex w-full max-w-[320px] flex-col gap-4 md:w-60">
+            {narrative && (
+              <div>
+                <p className="mb-1.5 hidden text-xs font-semibold md:block uppercase tracking-[0.2em] text-white/60">Version</p>
+                <div className="grid grid-cols-2 gap-1 rounded-full bg-white/10 p-1" role="radiogroup" aria-label="Image version">
+                  {([[false, "✨ AI-enhanced"], [true, "Standard"]] as const).map(([v, label]) => (
+                    <button key={label} type="button" role="radio" aria-checked={plain === v} onClick={() => setPlain(v)}
+                      className={`rounded-full px-2 py-1.5 text-xs font-semibold transition ${
+                        plain === v ? "bg-white text-black" : "text-white/85 hover:bg-white/10"
+                      }`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
-              <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.2em] text-white/60">Style</p>
+              <p className="mb-1.5 hidden text-xs font-semibold md:block uppercase tracking-[0.2em] text-white/60">Style</p>
               <div className="grid grid-cols-3 gap-1.5 md:grid-cols-2" role="radiogroup" aria-label="Image style">
                 {FORMATS.map((f) => (
                   <button key={f.id} type="button" role="radio" aria-checked={f.id === format.id} onClick={() => setFormatId(f.id)}
@@ -52,7 +70,7 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
               </div>
             </div>
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-white/60">Color</p>
+              <p className="mb-2 hidden text-xs font-semibold md:block uppercase tracking-[0.2em] text-white/60">Color</p>
               <div className="flex justify-between gap-2 md:justify-start md:gap-3" role="radiogroup" aria-label="Image colors">
                 {PALETTES.map((p) => {
                   const on = p.id === palette.id;

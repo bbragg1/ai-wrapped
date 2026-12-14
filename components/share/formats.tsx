@@ -94,7 +94,7 @@ function Classic(p: FormatProps) {
   return (
     <>
       <p className="mt-4 text-5xl leading-none">{who.emoji}</p>
-      <p className="mt-2 line-clamp-2 text-[26px] font-black leading-none">{who.name}</p>
+      <p className={`mt-2 line-clamp-2 font-black leading-none ${who.name.length > 18 ? "text-[22px]" : "text-[26px]"}`}>{who.name}</p>
       <div className="mt-2"><TopLine {...p} /></div>
       <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3">
         <Mini value={fmt(s.conversations)} label="chats" />
@@ -112,7 +112,10 @@ function Classic(p: FormatProps) {
           </ol>
         </div>
       )}
-      {s.topWords[0] && (
+      {narrative ? (
+        // A long persona name takes two lines, leaving room for two lines here instead of three.
+        <p className={`mt-4 text-xs font-semibold italic text-white/90 ${who.name.length > 18 ? "line-clamp-2" : "line-clamp-3"}`}>“{narrative.yearInOneSentence}”</p>
+      ) : s.topWords[0] && (
         <p className="mt-4 truncate text-xs font-semibold text-white/90">
           Most-used word: <span className="font-black">“{s.topWords[0].word}”</span> ({fmt(s.topWords[0].count)}×)
         </p>
@@ -122,7 +125,7 @@ function Classic(p: FormatProps) {
 }
 
 function Numbers(p: FormatProps) {
-  const { s } = p;
+  const { s, narrative } = p;
   const main = s.providers[0];
   const rows: [string, string][] = [
     [fmt(s.userMessages), "messages sent"],
@@ -150,12 +153,15 @@ function Numbers(p: FormatProps) {
       {s.longestStreak && s.longestStreak.days > 1 && (
         <p className="mt-4 text-sm font-bold">🔥 {s.longestStreak.days}-day best streak</p>
       )}
+      {narrative && (
+        <p className="mt-3 line-clamp-3 text-sm font-semibold italic leading-snug text-white/90">“{narrative.yearInOneSentence}”</p>
+      )}
     </>
   );
 }
 
 function Habits(p: FormatProps) {
-  const { s } = p;
+  const { s, narrative } = p;
   const who = persona(p);
   const habits: [string, string][] = [
     ["❓", `${s.questionPct}% of prompts were questions`],
@@ -165,12 +171,17 @@ function Habits(p: FormatProps) {
   ];
   return (
     <>
-      <p className="mt-4 flex items-center gap-2 text-lg font-black leading-tight">
-        <span className="text-2xl">{who.emoji}</span><span className="truncate">{who.name}</span>
+      <p className="mt-4 flex items-start gap-2 text-lg font-black leading-tight">
+        <span className="text-2xl leading-none">{who.emoji}</span><span className="line-clamp-2">{who.name}</span>
       </p>
       <div className="mt-1"><TopLine {...p} /></div>
       <div className="mt-4"><CoreGrid {...p} /></div>
-      {s.goToOpener && (
+      {narrative ? (
+        <div className="mt-4">
+          <Label>✨ The roast</Label>
+          <p className="mt-0.5 line-clamp-4 text-sm font-bold leading-snug">{narrative.roast}</p>
+        </div>
+      ) : s.goToOpener && (
         <div className="mt-4">
           <Label>Your go-to opener</Label>
           <p className="mt-0.5 line-clamp-2 text-xl font-black leading-tight">“{s.goToOpener.phrase}…”</p>
@@ -188,7 +199,7 @@ function Habits(p: FormatProps) {
 }
 
 function Rhythm(p: FormatProps) {
-  const { s } = p;
+  const { s, narrative } = p;
   const ph = argmax(s.byHour);
   const pm = argmax(s.byMonth);
   const monthsUsed = s.byMonth.filter(Boolean).length;
@@ -217,15 +228,17 @@ function Rhythm(p: FormatProps) {
         {s.longestStreak && s.longestStreak.days > 1 && s.nightOwlPct >= 5 ? " · " : null}
         {s.nightOwlPct >= 5 ? `🦉 ${s.nightOwlPct}% after midnight` : null}
       </p>
+      {narrative?.obsession && <p className="mt-1.5 truncate text-xs font-bold">✨ Obsessed with: {narrative.obsession.topic}</p>}
     </>
   );
 }
 
 function Words(p: FormatProps) {
-  const { s } = p;
+  const { s, narrative } = p;
   const words = s.topWords.slice(0, 12);
   const max = words[0]?.count ?? 1;
-  const topic = s.topics[0];
+  const theme = narrative?.themes[0];
+  const topic = theme ? `${theme.emoji} ${theme.name}` : s.topics[0] && `${s.topics[0].emoji} ${s.topics[0].label}`;
   return (
     <>
       <Label className="mt-4">Words you couldn’t stop using</Label>
@@ -241,14 +254,20 @@ function Words(p: FormatProps) {
       )}
       <div className="mt-3"><TopLine {...p} /></div>
       <div className="mt-3"><CoreGrid {...p} /></div>
-      {topic && <p className="mt-3 truncate text-xs font-bold">Top topic: {topic.emoji} {topic.label}</p>}
+      {topic && <p className="mt-3 truncate text-xs font-bold">Top topic: {topic}</p>}
+      {narrative?.obsession && <p className="mt-1 truncate text-xs font-bold">✨ Obsessed with: {narrative.obsession.topic}</p>}
     </>
   );
 }
 
 function FunFacts(p: FormatProps) {
-  const { s } = p;
+  const { s, narrative: n } = p;
   const facts: string[] = [];
+  // AI-enhanced: lead with the AI's own picks, then fill with the stats.
+  if (n?.funniestPrompt) facts.push(`😂 Funniest prompt: “${n.funniestPrompt.quote}”`);
+  if (n?.obsession) facts.push(`🌀 Obsessed with ${n.obsession.topic}`);
+  if (n) facts.push(`🔥 ${n.roast}`);
+  const aiFacts = facts.length;
   if (s.longestConversation && s.longestConversation.userMessages > 1)
     facts.push(`💬 Longest chat: “${s.longestConversation.title}” (${fmt(s.longestConversation.userMessages)} messages)`);
   if (s.busiestDay) facts.push(`📅 Biggest day: ${dateLabel(s.busiestDay.date)}, ${fmt(s.busiestDay.count)} messages`);
@@ -264,7 +283,7 @@ function FunFacts(p: FormatProps) {
       <div className="mt-1.5"><TopLine {...p} /></div>
       <div className="mt-4"><CoreGrid {...p} /></div>
       <ul className="mt-4 space-y-2 text-[13px] font-bold leading-snug">
-        {facts.slice(0, 5).map((f) => <li key={f} className="line-clamp-2">{f}</li>)}
+        {facts.slice(0, 5).map((f, i) => <li key={f} className={i < aiFacts ? "line-clamp-3" : "line-clamp-2"}>{f}</li>)}
       </ul>
     </>
   );
