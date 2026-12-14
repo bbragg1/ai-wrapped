@@ -2,8 +2,6 @@
 
 A Spotify-Wrapped-style story for your AI chat history. Drop in a ChatGPT or Claude data export and get stats, habits, top topics, a "most unique prompt", an estimated "top X%" and an AI personality, plus a shareable image.
 
-**Runs 100% in the browser.** There is no backend: the export is parsed in a Web Worker and never uploaded. It costs $0 to host.
-
 ## Getting an export
 - **ChatGPT:** Settings → Data controls → Export data → Confirm → download ZIP from email.
 - **Claude:** Settings → Privacy → Export data. The email links to a download list (a `manifest-….json`); drop it on the site to get the download buttons, or open the links yourself.
@@ -29,15 +27,6 @@ The logs exist only on the computer where each session ran (they aren't synced t
 
 ## Optional "AI insights" unlock
 The site builds a prompt from a time-spread sample of your own messages (~11K tokens max). You paste it into your own ChatGPT/Claude, paste the JSON reply back, and get AI-written cards (themes, funniest prompt, obsession, roast, compliment). The site never calls an AI API.
-
-## Develop
-```bash
-npm install
-npm run dev     # http://localhost:3000
-npm test        # parser / stats / percentile / narrative tests
-npm run build
-```
-Use "Try it with demo data" on the landing page to test without an export.
 
 ## Where things live
 - `lib/parsers/`: ChatGPT and Claude export → normalized conversations; `code.ts` reads Claude Code logs, artifacts and Projects
