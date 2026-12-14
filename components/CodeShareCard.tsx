@@ -2,12 +2,15 @@
 
 import { durationLabel, type CodeStats } from "@/lib/codeStats";
 import { argmax, compact, dateLabel, fmt, hourLabel } from "@/lib/format";
-import { Mini, ShareActions, useSaveImage } from "./ShareCard";
+import { SITE_URL } from "@/lib/site";
+import { Mini } from "./share/formats";
+import { ShareActions } from "./share/ShareSheet";
+import { useShareImage } from "./share/useShareImage";
 import { Kicker, Reveal } from "./story/primitives";
 
 /** Final card of the Claude Code Wrapped: a 9:16 summary image to download and post. */
 export function CodeShareCard({ stats: c, from, to, onRestart }: { stats: CodeStats; from: number; to: number; onRestart: () => void }) {
-  const { ref, busy, save } = useSaveImage("claude-code-wrapped.png");
+  const { ref, image } = useShareImage("claude-code-wrapped.png");
   const top = c.projects[0];
   return (
     <>
@@ -50,7 +53,7 @@ export function CodeShareCard({ stats: c, from, to, onRestart }: { stats: CodeSt
           </div>
         </div>
       </Reveal>
-      <Reveal step={1}><ShareActions busy={busy} onSave={save} onRestart={onRestart} /></Reveal>
+      <Reveal step={1}><ShareActions image={image} message={{ text: "Check out my Claude Code Wrapped!", url: `${SITE_URL}/claude-code/` }} onRestart={onRestart} /></Reveal>
     </>
   );
 }

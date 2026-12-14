@@ -1,14 +1,16 @@
 "use client";
 
-import { toPng } from "html-to-image";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { Narrative } from "@/lib/narrative";
+import { SITE_URL } from "@/lib/site";
 import type { WrappedStats } from "@/lib/stats";
 import { FORMATS } from "./share/formats";
 import { PALETTES } from "./share/palettes";
+import { ShareActions } from "./share/ShareSheet";
+import { useShareImage } from "./share/useShareImage";
 import { Kicker, Reveal } from "./story/primitives";
 
-export { Mini } from "./share/formats";
+const MESSAGE = { text: "Check out my AI Wrapped!", url: SITE_URL };
 
 /** Final card: a 9:16 summary image in a choice of layouts and colors, to download and post. */
 export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedStats; narrative: Narrative | null; onRestart: () => void }) {
@@ -20,7 +22,7 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
   const format = FORMATS.find((f) => f.id === formatId) ?? FORMATS[0];
   const palette = PALETTES.find((p) => p.id === paletteId) ?? PALETTES[0];
   const slug = s.rangeLabel.replace(/\s+/g, "-").toLowerCase();
-  const { ref, busy, save } = useSaveImage(`ai-wrapped-${slug}-${format.id}-${palette.id}${enhanced ? "-ai" : ""}.png`);
+  const { ref, image } = useShareImage(`ai-wrapped-${slug}-${format.id}-${palette.id}${enhanced ? "-ai" : ""}.png`);
 
   return (
     <>
@@ -85,45 +87,10 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
                 })}
               </div>
             </div>
-            <ShareActions busy={busy} onSave={save} onRestart={onRestart} />
+            <ShareActions image={image} message={MESSAGE} onRestart={onRestart} />
           </div>
         </div>
       </Reveal>
     </>
-  );
-}
-
-/** Renders the element behind `ref` to a PNG (3× for crisp posting) and downloads it. */
-export function useSaveImage(fileName: string) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    if (!ref.current) return;
-    setBusy(true);
-    try {
-      const url = await toPng(ref.current, { pixelRatio: 3, cacheBust: true });
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      a.click();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { ref, busy, save };
-}
-
-export function ShareActions({ busy, onSave, onRestart }: { busy: boolean; onSave: () => void; onRestart: () => void }) {
-  return (
-    <div className="flex flex-wrap justify-center gap-3">
-      <button type="button" onClick={onSave} disabled={busy}
-        className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-60">
-        {busy ? "Saving…" : "Download image"}
-      </button>
-      <button type="button" onClick={onRestart}
-        className="rounded-full border border-white/40 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/10">
-        Start over
-      </button>
-    </div>
   );
 }
