@@ -35,7 +35,7 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
     <>
       <Reveal><Kicker>That’s a wrap</Kicker></Reveal>
       <Reveal step={0.5}>
-        <div className="mx-auto w-full max-w-[300px]" data-no-nav>
+        <div className="share-preview mx-auto w-full max-w-[300px]" data-no-nav>
           <div
             ref={ref}
             className="relative aspect-[9/16] w-full overflow-hidden rounded-2xl p-5 text-white"

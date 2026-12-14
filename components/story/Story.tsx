@@ -48,8 +48,8 @@ export function Story({ cards, onExit, startAt = 0 }: { cards: CardDef[]; onExit
             transition={{ duration: 0.45 }}
           >
             <CardBackground theme={card.theme} />
-            <section className="relative z-10 mx-auto flex h-full w-full max-w-[480px] flex-col justify-center gap-4 overflow-y-auto px-7 pb-14 pt-20 md:max-w-xl" aria-live="polite">
-              {card.content}
+            <section className="story-card relative z-10 mx-auto flex h-full w-full max-w-[480px] flex-col justify-center-safe overflow-y-auto px-7 pb-14 pt-20 md:max-w-xl" aria-live="polite">
+              <div className="story-zoom flex flex-col gap-4">{card.content}</div>
             </section>
           </motion.div>
         </AnimatePresence>

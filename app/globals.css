@@ -48,3 +48,52 @@ body {
     animation: none;
   }
 }
+
+/* Story cards: scroll if they must (short windows), but never show a scrollbar. */
+.story-card {
+  scrollbar-width: none;
+}
+.story-card::-webkit-scrollbar {
+  display: none;
+}
+
+/* Desktop: sit content toward the top and scale it up to use the extra room.
+   Zoom is gated on height too, so short laptop screens don't overflow. */
+@media (min-width: 768px) {
+  .story-card {
+    justify-content: flex-start;
+    padding-top: 13vh;
+  }
+}
+@media (min-width: 1024px) and (min-height: 700px) {
+  .story-card {
+    max-width: 44rem;
+  }
+  .story-zoom {
+    zoom: 1.2;
+  }
+}
+@media (min-width: 1280px) and (min-height: 850px) {
+  .story-card {
+    max-width: 50rem;
+  }
+  .story-zoom {
+    zoom: 1.35;
+  }
+}
+
+/* The final card holds a fixed-size 9:16 share image: never scale it up, and
+   shrink the preview uniformly (text included) on short screens so it fits. */
+.story-zoom:has(.share-preview) {
+  zoom: 1;
+}
+@media (max-height: 820px) {
+  .share-preview {
+    zoom: 0.85;
+  }
+}
+@media (max-height: 700px) {
+  .share-preview {
+    zoom: 0.72;
+  }
+}
