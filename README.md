@@ -39,11 +39,6 @@ npm run build
 ```
 Use "Try it with demo data" on the landing page to test without an export.
 
-## Deploy (free)
-The site is a fully static export (`npm run build` writes it to `out/`), so any static host works.
-
-**GitHub Pages:** in the repo go to Settings → Pages → Source and pick **GitHub Actions**. Every push to `main` then runs `.github/workflows/deploy.yml`, which tests, builds and publishes the site to `https://<user>.github.io/<repo>/`. The workflow sets `PAGES_BASE_PATH` so assets load from the `/<repo>` subpath; locally it is unset and the site serves from `/`.
-
 ## Where things live
 - `lib/parsers/`: ChatGPT and Claude export → normalized conversations; `code.ts` reads Claude Code logs, artifacts and Projects
 - `lib/codeStats.ts`: Claude Code and "things you made" stats (active time, per-day minutes, languages, tools, commands, tokens)
