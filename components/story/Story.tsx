@@ -35,11 +35,9 @@ export function Story({ cards, onExit, startAt = 0 }: { cards: CardDef[]; onExit
   };
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black">
-      <div
-        className="relative h-full w-full max-w-[480px] select-none overflow-hidden sm:h-[92dvh] sm:max-h-[900px] sm:rounded-[28px] sm:shadow-2xl sm:shadow-violet-900/40"
-        onClick={onTap}
-      >
+    <div className="fixed inset-0 bg-black">
+      {/* Background fills the whole screen; card content stays in a readable centered column. */}
+      <div className="relative h-full w-full select-none overflow-hidden" onClick={onTap}>
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={card.id}
@@ -50,7 +48,7 @@ export function Story({ cards, onExit, startAt = 0 }: { cards: CardDef[]; onExit
             transition={{ duration: 0.45 }}
           >
             <CardBackground theme={card.theme} />
-            <section className="relative z-10 flex h-full flex-col justify-center gap-4 overflow-y-auto px-7 pb-14 pt-20" aria-live="polite">
+            <section className="relative z-10 mx-auto flex h-full w-full max-w-[480px] flex-col justify-center gap-4 overflow-y-auto px-7 pb-14 pt-20 md:max-w-xl" aria-live="polite">
               {card.content}
             </section>
           </motion.div>
