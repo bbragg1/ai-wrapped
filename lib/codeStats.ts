@@ -217,3 +217,39 @@ export function durationLabel(hours: number): string {
   }
   return `${Math.round(hours)} hours`;
 }
+
+/** Claude Code keeps local session logs for 30 days by default (`cleanupPeriodDays`). */
+export const CODE_WINDOW_DAYS = 30;
+const DAY_MS = 86_400_000;
+
+/** Sessions with any activity on or after `from`. */
+export const sessionsSince = (sessions: CodeSession[], from: number) => sessions.filter((s) => s.end >= from);
+
+/**
+ * Active minutes per calendar day for the `days` days starting at local midnight of `from`.
+ * Uses the same rule as total active time: gaps over 10 minutes are breaks, lone events get a minute.
+ */
+export function activeMinutesByDay(sessions: CodeSession[], from: number, days: number): number[] {
+  const start = new Date(from);
+  start.setHours(0, 0, 0, 0);
+  const out = new Array(days).fill(0);
+  const dayOf = (t: number) => {
+    const d = new Date(t);
+    d.setHours(0, 0, 0, 0);
+    return Math.round((d.getTime() - start.getTime()) / DAY_MS);
+  };
+  const credit = (t: number, ms: number) => {
+    const i = dayOf(t);
+    if (i >= 0 && i < days) out[i] += ms / 60_000;
+  };
+  for (const s of sessions) {
+    const a = s.activity;
+    for (let i = 0; i < a.length; i++) {
+      const gap = i + 1 < a.length ? a[i + 1] - a[i] : Infinity;
+      // Work time between two events goes to the day of the earlier one.
+      if (gap <= IDLE_GAP) credit(a[i], gap);
+      else if (i === 0 || a[i] - a[i - 1] > IDLE_GAP) credit(a[i], MIN_BURST);
+    }
+  }
+  return out.map((m) => Math.round(m));
+}

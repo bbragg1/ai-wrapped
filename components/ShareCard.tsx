@@ -1,7 +1,6 @@
 "use client";
 
 import { toPng } from "html-to-image";
-import { durationLabel, type CodeStats } from "@/lib/codeStats";
 import { useRef, useState } from "react";
 import { compact, fmt, hourLabel, argmax } from "@/lib/format";
 import type { Narrative } from "@/lib/narrative";
@@ -11,26 +10,11 @@ import type { WrappedStats } from "@/lib/stats";
 import { Kicker, Reveal } from "./story/primitives";
 
 /** Final card: a 9:16 summary image the user can download and post. */
-export function ShareCard({ stats: s, code, narrative, onRestart }: { stats: WrappedStats; code: CodeStats | null; narrative: Narrative | null; onRestart: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [busy, setBusy] = useState(false);
+export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedStats; narrative: Narrative | null; onRestart: () => void }) {
+  const { ref, busy, save } = useSaveImage(`ai-wrapped-${s.rangeLabel.replace(/\s+/g, "-").toLowerCase()}.png`);
   const persona = narrative?.persona.name ?? s.persona.name;
   const main = s.providers[0];
   const themes = narrative ? narrative.themes.map((t) => `${t.emoji} ${t.name}`) : s.topics.map((t) => `${t.emoji} ${t.label}`);
-
-  const download = async () => {
-    if (!ref.current) return;
-    setBusy(true);
-    try {
-      const url = await toPng(ref.current, { pixelRatio: 3, cacheBust: true });
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `ai-wrapped-${s.rangeLabel.replace(/\s+/g, "-").toLowerCase()}.png`;
-      a.click();
-    } finally {
-      setBusy(false);
-    }
-  };
 
   return (
     <>
@@ -71,33 +55,51 @@ export function ShareCard({ stats: s, code, narrative, onRestart }: { stats: Wra
                 Most-used word: <span className="font-black">“{s.topWords[0].word}”</span> ({fmt(s.topWords[0].count)}×)
               </p>
             )}
-            {code && (
-              <p className="mt-1.5 text-xs font-semibold text-white/90">
-                Claude Code: <span className="font-black">{durationLabel(code.hours)}</span>
-                {code.linesWritten > 0 && <> · <span className="font-black">{compact(code.linesWritten)}</span> lines</>}
-              </p>
-            )}
             <p className="absolute bottom-3 left-5 right-5 text-[9px] text-white/70">*estimated · made with AI Wrapped</p>
           </div>
         </div>
       </Reveal>
-      <Reveal step={1}>
-        <div className="flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={download} disabled={busy}
-            className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-60">
-            {busy ? "Saving…" : "Download image"}
-          </button>
-          <button type="button" onClick={onRestart}
-            className="rounded-full border border-white/40 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/10">
-            Start over
-          </button>
-        </div>
-      </Reveal>
+      <Reveal step={1}><ShareActions busy={busy} onSave={save} onRestart={onRestart} /></Reveal>
     </>
   );
 }
 
-function Mini({ value, label }: { value: string; label: string }) {
+/** Renders the element behind `ref` to a PNG (3× for crisp posting) and downloads it. */
+export function useSaveImage(fileName: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!ref.current) return;
+    setBusy(true);
+    try {
+      const url = await toPng(ref.current, { pixelRatio: 3, cacheBust: true });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      a.click();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { ref, busy, save };
+}
+
+export function ShareActions({ busy, onSave, onRestart }: { busy: boolean; onSave: () => void; onRestart: () => void }) {
+  return (
+    <div className="flex flex-wrap justify-center gap-3">
+      <button type="button" onClick={onSave} disabled={busy}
+        className="rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black hover:bg-white/90 disabled:opacity-60">
+        {busy ? "Saving…" : "Download image"}
+      </button>
+      <button type="button" onClick={onRestart}
+        className="rounded-full border border-white/40 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/10">
+        Start over
+      </button>
+    </div>
+  );
+}
+
+export function Mini({ value, label }: { value: string; label: string }) {
   return (
     <div>
       <p className="text-xl font-black leading-none tabular-nums">{value}</p>

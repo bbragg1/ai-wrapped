@@ -163,3 +163,13 @@ export function Bars({
     </figure>
   );
 }
+
+/** A boxed number with a caption, for stat grids. */
+export function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-2xl bg-black/25 p-4 backdrop-blur-sm">
+      <p className="text-3xl font-black tabular-nums">{value}</p>
+      <p className="text-sm leading-tight text-white/70">{label}</p>
+    </div>
+  );
+}

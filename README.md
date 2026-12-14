@@ -15,15 +15,17 @@ What's read from a Claude export:
 | File | Used for |
 |---|---|
 | `conversations-000.zip` | All the chat cards |
-| `claude_code_cloud-000.zip` | Claude Code chapter (cloud sessions) |
+| `claude_code_cloud-000.zip` | Claude Code Wrapped page (cloud sessions) |
 | `frames-000.zip` (artifacts) | "Things you made" card |
 | `projects-000.zip` | "Things you made" card (names and counts only) |
 | `memories-000.zip`, `light_metadata-000.zip` | Never read: skipped before unzipping (they hold Claude's memory text, account details and login IPs) |
 
-### Claude Code history
-Local Claude Code sessions aren't in the export. They live in `~/.claude/projects` (Windows: `C:\Users\<you>\.claude\projects`). Drag that folder (or the whole `.claude` folder) onto the page, or use "Choose Claude Code folder". Only the `<uuid>.jsonl` session logs are read, and only counts are kept: time, prompts, tools, commands, files and lines edited, tokens and models. Prompt text and file contents aren't stored.
+## Claude Code Wrapped (`/claude-code/`)
+A separate page for Claude Code, linked from the main page. It covers the **last 30 days**, because Claude Code deletes local session history that hasn't been active for 30 days (`cleanupPeriodDays`; set it to e.g. 365 in `~/.claude/settings.json` to keep more).
 
-Claude Code keeps these logs only on the computer where the session ran: they aren't synced to your account or included in the export. If you work on more than one computer, zip the `projects` folder on each and drop the ZIPs together (or one after another). Claude Code also deletes local logs older than 30 days by default; set `cleanupPeriodDays` in `~/.claude/settings.json` to keep more.
+Local sessions live in `~/.claude/projects` (Windows: `C:\Users\<you>\.claude\projects`). Drag the `.claude` folder or its `projects` folder onto the page, or use "Choose folder". Only the `<uuid>.jsonl` session logs are read, and only counts are kept: active time, prompts, tools, commands, files and lines edited, tokens and models. Prompt text and file contents aren't stored.
+
+The logs exist only on the computer where each session ran (they aren't synced to your account or included in the export). If you code on several computers, zip the `projects` folder on each and drop the ZIPs together. Cloud sessions come from the export's `claude_code_cloud` ZIP.
 
 ## Optional "AI insights" unlock
 The site builds a prompt from a time-spread sample of your own messages (~11K tokens max). You paste it into your own ChatGPT/Claude, paste the JSON reply back, and get AI-written cards (themes, funniest prompt, obsession, roast, compliment). The site never calls an AI API.
@@ -44,8 +46,9 @@ The site is a fully static export (`npm run build` writes it to `out/`), so any 
 
 ## Where things live
 - `lib/parsers/`: ChatGPT and Claude export → normalized conversations; `code.ts` reads Claude Code logs, artifacts and Projects
-- `lib/codeStats.ts`: Claude Code and "things you made" stats (active time, languages, tools, commands, tokens)
-- `components/collectFiles.ts`: folder drops and folder picking
+- `lib/codeStats.ts`: Claude Code and "things you made" stats (active time, per-day minutes, languages, tools, commands, tokens)
+- `components/CodeApp.tsx`, `components/story/codeCards.tsx`, `app/claude-code/page.tsx`: the Claude Code Wrapped page
+- `components/collectFiles.ts`, `components/Dropzone.tsx`: file and folder drops, shared by both pages
 - `lib/stats.ts`: all numeric stats and heuristic cards (topics, unique prompt, persona)
 - `lib/text.ts`: stopwords and topic keyword lists (tune these!)
 - `lib/percentile.ts`: the modeled "top X%" curve (constants are guesses; always labeled "estimated")

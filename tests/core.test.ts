@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { parseExport, parseFiles, mergeBundles, emptyBundle, ExportFormatError, ExportManifestError, commandPrograms } from "@/lib/parsers";
-import { computeCodeStats, computeMadeStats, durationLabel, modelLabel } from "@/lib/codeStats";
+import { activeMinutesByDay, computeCodeStats, computeMadeStats, durationLabel, modelLabel, sessionsSince } from "@/lib/codeStats";
 import { filesFromFolderInput } from "@/components/collectFiles";
 import { parseChatGPT } from "@/lib/parsers/chatgpt";
 import { parseClaude } from "@/lib/parsers/claude";
@@ -268,6 +268,16 @@ describe("Claude Code stats", () => {
     expect(c.models.map((m) => m.name)).toEqual(["Opus 5.5", "Sonnet 5.5"]);
     expect(c.tokens).toEqual({ input: 1060, output: 125, total: 1185 });
     expect(c.biggestSession?.title).toBe("Add login page");
+  });
+  it("splits active minutes by local day and keeps only recent sessions", () => {
+    const at = (d: number, h: number, m: number) => new Date(2026, 10, d, h, m).getTime();
+    const mk = (id: string, activity: number[]) => ({ ...bundle.codeSessions[0], id, activity, start: activity[0], end: activity[activity.length - 1] });
+    const s1 = mk("a", [at(2, 10, 0), at(2, 10, 5), at(2, 10, 9)]); // 9 min on Nov 2
+    const s2 = mk("b", [at(4, 23, 55), at(5, 0, 3)]);               // 8 min credited to Nov 4 (gap starts there)
+    const s3 = mk("c", [at(5, 9, 0)]);                              // lone event: 1 min on Nov 5
+    const from = new Date(2026, 10, 1).getTime();
+    expect(activeMinutesByDay([s1, s2, s3], from, 7)).toEqual([0, 9, 0, 8, 1, 0, 0]);
+    expect(sessionsSince([s1, s2, s3], at(4, 0, 0)).map((s) => s.id)).toEqual(["b", "c"]);
   });
   it("filters by year", () => {
     expect(computeCodeStats(bundle.codeSessions, { kind: "year", year: 2025 })).toBeNull();

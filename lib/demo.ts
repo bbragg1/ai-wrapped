@@ -87,11 +87,12 @@ const DEMO_PROJECTS: { name: string; files: string[]; titles: string[] }[] = [
   { name: "cs-homework", files: ["hw4/solver.ml", "hw4/solver.mli", "hw4/test.ml"], titles: ["Explain the type error in solver.ml", "Speed up the solver"] },
 ];
 
-function demoCodeSessions(year: number): CodeSession[] {
+/** Synthetic Claude Code sessions spread over [from, to]. */
+export function demoCodeSessions(from: number, to: number): CodeSession[] {
   const rand = rng(7);
   const out: CodeSession[] = [];
-  const start = new Date(year, 2, 1).getTime();
-  const end = Math.min(Date.now(), new Date(year, 11, 31).getTime());
+  const start = from;
+  const end = to - 86_400_000; // leave room for a session to finish before `to`
   for (let i = 0; i < 18; i++) {
     const proj = DEMO_PROJECTS[i % DEMO_PROJECTS.length];
     const day = start + Math.floor(rand() * Math.max(1, (end - start) / 86_400_000)) * 86_400_000;
@@ -141,5 +142,5 @@ function demoArtifacts(year: number): { artifacts: Artifact[]; projects: ClaudeP
 }
 
 export function demoBundle(year = new Date().getFullYear()): ParsedBundle {
-  return { conversations: demoConversations(year), codeSessions: demoCodeSessions(year), ...demoArtifacts(year) };
+  return { conversations: demoConversations(year), codeSessions: [], ...demoArtifacts(year) };
 }
