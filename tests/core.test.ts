@@ -223,6 +223,19 @@ describe("Claude Code parsing", () => {
     expect(bundle.projects).toEqual([{ name: "Thesis", createdAt: Date.parse(T(0)), docs: 2 }]);
   });
 
+  it("reads Claude Code logs from a zipped projects folder (e.g. copied from another computer)", () => {
+    const zip = zipSync({
+      "projects/C--Users-me-anchor/0b4c1f7e-1111-4222-8333-944445555666.jsonl": jsonl(localLog()),
+      "projects/C--Users-me-anchor/0b4c1f7e-1111-4222-8333-944445555666/subagents/agent-1.jsonl": jsonl([{ sessionId: "s1", type: "assistant", isSidechain: true, message: { id: "z" } }]),
+      ".claude/history.jsonl": strToU8(JSON.stringify({ display: "hi", timestamp: 1 })),
+      ".claude/settings.json": strToU8("{}"),
+    });
+    const { bundle, errors } = parseFiles([{ name: "other-laptop.zip", bytes: zip }]);
+    expect(errors).toEqual([]);
+    expect(bundle.codeSessions).toHaveLength(1);
+    expect(bundle.codeSessions[0]).toMatchObject({ project: "my-app", prompts: 2 });
+  });
+
   it("merging re-dropped data replaces instead of double counting", () => {
     const { bundle } = parseFiles([{ name: "0b4c1f7e-1111-4222-8333-944445555666.jsonl", bytes: jsonl(localLog()) }]);
     const merged = mergeBundles(mergeBundles(emptyBundle(), bundle), bundle);

@@ -247,6 +247,7 @@ function Dropzone({ onFiles, parsing }: { onFiles: (f: File[]) => void; parsing:
           <p className="mt-4 max-w-sm text-xs leading-relaxed text-white/50">
             Use Claude Code? Add your <code className="text-white/70">.claude/projects</code> folder too
             (on Windows: <code className="text-white/70">C:\Users\<i>you</i>\.claude\projects</code>) for a Claude Code chapter.
+            Each computer keeps its own, so if you code on several, zip that folder on each one and drop the ZIPs here too.
           </p>
           <input ref={input} type="file" accept=".zip,.json,.jsonl,application/zip,application/json" multiple className="hidden"
             onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />

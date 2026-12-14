@@ -23,6 +23,8 @@ What's read from a Claude export:
 ### Claude Code history
 Local Claude Code sessions aren't in the export. They live in `~/.claude/projects` (Windows: `C:\Users\<you>\.claude\projects`). Drag that folder (or the whole `.claude` folder) onto the page, or use "Choose Claude Code folder". Only the `<uuid>.jsonl` session logs are read, and only counts are kept: time, prompts, tools, commands, files and lines edited, tokens and models. Prompt text and file contents aren't stored.
 
+Claude Code keeps these logs only on the computer where the session ran: they aren't synced to your account or included in the export. If you work on more than one computer, zip the `projects` folder on each and drop the ZIPs together (or one after another). Claude Code also deletes local logs older than 30 days by default; set `cleanupPeriodDays` in `~/.claude/settings.json` to keep more.
+
 ## Optional "AI insights" unlock
 The site builds a prompt from a time-spread sample of your own messages (~11K tokens max). You paste it into your own ChatGPT/Claude, paste the JSON reply back, and get AI-written cards (themes, funniest prompt, obsession, roast, compliment). The site never calls an AI API.
 
