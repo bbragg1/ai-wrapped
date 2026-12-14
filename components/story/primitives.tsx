@@ -106,7 +106,9 @@ export function Bars({
       <div className="relative h-40 w-full">
         <div
           className="pointer-events-none absolute -top-7 whitespace-nowrap text-xs font-semibold text-white"
-          style={{ left: `${((active + 0.5) / values.length) * 100}%`, transform: "translateX(-50%)" }}
+          // Shift the label by the same fraction it sits across the chart: centered in the middle,
+          // left-aligned over the first bar, right-aligned over the last, so it never spills past the edges.
+          style={{ left: `${((active + 0.5) / values.length) * 100}%`, transform: `translateX(-${((active + 0.5) / values.length) * 100}%)` }}
         >
           {labels[active]}: {fmt(values[active])} {unit}
         </div>
