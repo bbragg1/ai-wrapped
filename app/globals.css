@@ -87,13 +87,46 @@ body {
 .story-zoom:has(.share-preview) {
   zoom: 1;
 }
-@media (max-height: 820px) {
+@media (min-width: 768px) and (max-height: 820px) {
   .share-preview {
     zoom: 0.85;
   }
 }
-@media (max-height: 700px) {
+@media (min-width: 768px) and (max-height: 700px) {
   .share-preview {
     zoom: 0.72;
+  }
+}
+/* On phones the style and color pickers sit under the preview (about 406px
+   of other content), so the preview shrinks with the screen height to keep
+   the pickers above the nav arrows. Very short phones scroll instead. */
+@media (max-width: 767px) and (max-height: 950px) {
+  .share-preview {
+    zoom: 0.94;
+  }
+}
+@media (max-width: 767px) and (max-height: 910px) {
+  .share-preview {
+    zoom: 0.87;
+  }
+}
+@media (max-width: 767px) and (max-height: 870px) {
+  .share-preview {
+    zoom: 0.79;
+  }
+}
+@media (max-width: 767px) and (max-height: 830px) {
+  .share-preview {
+    zoom: 0.72;
+  }
+}
+@media (max-width: 767px) and (max-height: 790px) {
+  .share-preview {
+    zoom: 0.64;
+  }
+}
+@media (max-width: 767px) and (max-height: 750px) {
+  .share-preview {
+    zoom: 0.6;
   }
 }
