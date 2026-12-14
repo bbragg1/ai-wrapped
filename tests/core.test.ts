@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { parseExport, ExportFormatError } from "@/lib/parsers";
+import { parseExport, ExportFormatError, ExportManifestError } from "@/lib/parsers";
 import { parseChatGPT } from "@/lib/parsers/chatgpt";
 import { parseClaude } from "@/lib/parsers/claude";
 import { availableYears, computeStats } from "@/lib/stats";
@@ -44,6 +44,36 @@ describe("parseExport", () => {
   it("rejects unrelated files", () => {
     expect(() => parseExport("x.zip", zipSync({ "a.txt": strToU8("hi") }))).toThrow(ExportFormatError);
     expect(() => parseExport("x.json", strToU8('[{"foo":1}]'))).toThrow(ExportFormatError);
+  });
+  it("reads split exports: one conversation per file, any file name, other JSON skipped", () => {
+    const [conv] = claudeExport().filter((c) => (c.chat_messages ?? []).length > 0);
+    const zip = zipSync({
+      "conversations/abc.json": strToU8(JSON.stringify(conv)),
+      "users.json": strToU8(JSON.stringify([{ uuid: "u", email_address: "x@example.com" }])),
+    });
+    expect(parseExport("conversations-000.zip", zip)).toHaveLength(1);
+    const wrapped = strToU8(JSON.stringify({ conversations: claudeExport() }));
+    expect(parseExport("data.json", wrapped)[0].provider).toBe("claude");
+  });
+  it("turns an export manifest into conversation download links", () => {
+    const manifest = {
+      created_at: "2026-12-13T20:01:34+00:00",
+      data_files: [
+        { category: "projects", filename: "projects-000.zip", export_url: "https://claude.ai/export/x/download/p" },
+        { category: "conversations", filename: "conversations-000.zip", export_url: "https://claude.ai/export/x/download/c" },
+        { category: "conversations", filename: "evil.zip", export_url: "javascript:alert(1)" },
+      ],
+    };
+    let err: unknown;
+    try {
+      parseExport("manifest-123.json", strToU8(JSON.stringify(manifest)));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ExportManifestError);
+    const m = err as ExportManifestError;
+    expect(m.downloads).toEqual([{ filename: "conversations-000.zip", url: "https://claude.ai/export/x/download/c" }]);
+    expect(m.expiresAt).toBe(Date.parse("2026-12-14T20:01:34Z"));
   });
 });
 

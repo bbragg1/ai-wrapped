@@ -26,3 +26,19 @@ export interface NormalizedConversation {
 }
 
 export class ExportFormatError extends Error {}
+
+export interface ExportDownload {
+  filename: string;
+  url: string;
+}
+
+/** The dropped file is an export manifest: it lists download links rather than containing chats. */
+export class ExportManifestError extends ExportFormatError {
+  constructor(
+    message: string,
+    readonly downloads: ExportDownload[],
+    readonly expiresAt?: number,
+  ) {
+    super(message);
+  }
+}

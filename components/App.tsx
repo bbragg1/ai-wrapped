@@ -10,7 +10,7 @@ import type { Narrative } from "@/lib/narrative";
 import { PROVIDER_LABEL, type NormalizedConversation, type Provider } from "@/lib/parsers/types";
 import { availableYears, computeStats, type Range } from "@/lib/stats";
 import { fmt } from "@/lib/format";
-import type { WorkerResponse } from "@/lib/parse.worker";
+import type { ManifestInfo, WorkerResponse } from "@/lib/parse.worker";
 
 type Stage = "landing" | "parsing" | "ready" | "story";
 
@@ -19,6 +19,7 @@ export default function App() {
   const [conversations, setConversations] = useState<NormalizedConversation[]>([]);
   const [isDemo, setIsDemo] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [manifest, setManifest] = useState<ManifestInfo | null>(null);
   const [range, setRange] = useState<Range>({ kind: "all" });
   const [narrative, setNarrative] = useState<Narrative | null>(null);
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -45,6 +46,7 @@ export default function App() {
   const handleFiles = (files: File[]) => {
     if (files.length === 0) return;
     setErrors([]);
+    setManifest(null);
     setStage("parsing");
     workerRef.current?.terminate();
     const worker = new Worker(new URL("../lib/parse.worker.ts", import.meta.url), { type: "module" });
@@ -55,7 +57,8 @@ export default function App() {
         setErrors(e.data.errors);
         loaded(e.data.conversations, false);
       } else {
-        setErrors([e.data.error]);
+        setErrors(e.data.manifest ? [] : [e.data.error]);
+        setManifest(e.data.manifest ?? null);
         setStage("landing");
       }
     };
@@ -71,6 +74,7 @@ export default function App() {
     setConversations([]);
     setNarrative(null);
     setErrors([]);
+    setManifest(null);
     setStage("landing");
   };
 
@@ -136,6 +140,7 @@ export default function App() {
       ) : (
         <>
           <Dropzone onFiles={handleFiles} parsing={stage === "parsing"} />
+          {manifest && <ManifestPanel manifest={manifest} />}
           {errors.length > 0 && (
             <div className="mt-4 w-full max-w-xl rounded-2xl border border-rose-400/40 bg-rose-500/10 p-4 text-sm text-rose-100" role="alert">
               {errors.map((e) => <p key={e}>{e}</p>)}
@@ -154,6 +159,31 @@ export default function App() {
         The optional “AI insights” step uses your own ChatGPT or Claude account. The “top %” stat is an estimate from a modeled usage curve.
       </footer>
     </main>
+  );
+}
+
+function ManifestPanel({ manifest }: { manifest: ManifestInfo }) {
+  return (
+    <div className="mt-4 w-full max-w-xl rounded-2xl border border-sky-300/40 bg-sky-400/10 p-5 text-sm text-sky-50" role="status">
+      <p className="font-semibold">Almost there! That file is your export&apos;s download list, not your chats.</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sky-100/85">
+        <li>Click below to download your conversations (you need to be signed in to Claude in this browser).</li>
+        <li>Drop the ZIP that downloads into the box above. No need to unzip it.</li>
+      </ol>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {manifest.downloads.map((d) => (
+          <a key={d.url} href={d.url} target="_blank" rel="noopener noreferrer"
+            className="rounded-full bg-white px-5 py-2.5 font-bold text-black hover:bg-white/90">
+            ⬇ Download {d.filename}
+          </a>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-sky-100/60">
+        {manifest.expired
+          ? "These links have expired (they last 24 hours). Request a new export from Claude's Settings → Privacy."
+          : "The links expire 24 hours after the export was created and may only work once, so save the file when it downloads."}
+      </p>
+    </div>
   );
 }
 
@@ -208,7 +238,7 @@ const STEPS: Record<Provider, { url: string; steps: string[] }> = {
       "Open claude.ai and click your initials (bottom-left) → Settings.",
       "Go to Privacy → Export data.",
       "Check your email for the download link (it expires, so grab it soon).",
-      "Download the ZIP and drop it above. No need to unzip it.",
+      "The email links to a download list (a .json manifest). Download the conversations ZIP from it and drop it above, or drop the manifest here and we'll give you the link.",
     ],
   },
 };
