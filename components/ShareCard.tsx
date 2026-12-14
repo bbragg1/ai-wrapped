@@ -1,6 +1,7 @@
 "use client";
 
 import { toPng } from "html-to-image";
+import { durationLabel, type CodeStats } from "@/lib/codeStats";
 import { useRef, useState } from "react";
 import { compact, fmt, hourLabel, argmax } from "@/lib/format";
 import type { Narrative } from "@/lib/narrative";
@@ -10,7 +11,7 @@ import type { WrappedStats } from "@/lib/stats";
 import { Kicker, Reveal } from "./story/primitives";
 
 /** Final card: a 9:16 summary image the user can download and post. */
-export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedStats; narrative: Narrative | null; onRestart: () => void }) {
+export function ShareCard({ stats: s, code, narrative, onRestart }: { stats: WrappedStats; code: CodeStats | null; narrative: Narrative | null; onRestart: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const persona = narrative?.persona.name ?? s.persona.name;
@@ -68,6 +69,12 @@ export function ShareCard({ stats: s, narrative, onRestart }: { stats: WrappedSt
             {s.topWords[0] && (
               <p className="mt-4 text-xs font-semibold text-white/90">
                 Most-used word: <span className="font-black">“{s.topWords[0].word}”</span> ({fmt(s.topWords[0].count)}×)
+              </p>
+            )}
+            {code && (
+              <p className="mt-1.5 text-xs font-semibold text-white/90">
+                Claude Code: <span className="font-black">{durationLabel(code.hours)}</span>
+                {code.linesWritten > 0 && <> · <span className="font-black">{compact(code.linesWritten)}</span> lines</>}
               </p>
             )}
             <p className="absolute bottom-3 left-5 right-5 text-[9px] text-white/70">*estimated · made with AI Wrapped</p>

@@ -5,7 +5,10 @@ import { buildCards } from "./story/cards";
 import { Story } from "./story/Story";
 import { ShareCard } from "./ShareCard";
 import { UnlockCard, UnlockDialog } from "./Unlock";
-import { demoConversations } from "@/lib/demo";
+import { demoBundle } from "@/lib/demo";
+import { computeCodeStats, computeMadeStats } from "@/lib/codeStats";
+import { emptyBundle, mergeBundles, type ParsedBundle } from "@/lib/parsers";
+import { filesFromDrop, filesFromFolderInput } from "./collectFiles";
 import type { Narrative } from "@/lib/narrative";
 import { PROVIDER_LABEL, type NormalizedConversation, type Provider } from "@/lib/parsers/types";
 import { availableYears, computeStats, type Range } from "@/lib/stats";
@@ -16,7 +19,8 @@ type Stage = "landing" | "parsing" | "ready" | "story";
 
 export default function App() {
   const [stage, setStage] = useState<Stage>("landing");
-  const [conversations, setConversations] = useState<NormalizedConversation[]>([]);
+  const [data, setData] = useState<ParsedBundle>(emptyBundle);
+  const conversations = data.conversations;
   const [isDemo, setIsDemo] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [manifest, setManifest] = useState<ManifestInfo | null>(null);
@@ -32,19 +36,32 @@ export default function App() {
     () => (conversations.length ? computeStats(conversations, range) : null),
     [conversations, range],
   );
+  const codeStats = useMemo(() => computeCodeStats(data.codeSessions, range), [data.codeSessions, range]);
+  const madeStats = useMemo(() => computeMadeStats(data.artifacts, data.projects, range), [data.artifacts, data.projects, range]);
 
-  const loaded = (convs: NormalizedConversation[], demo: boolean) => {
-    setConversations(convs);
+  const loaded = (bundle: ParsedBundle, demo: boolean) => {
+    setData(bundle);
     setIsDemo(demo);
-    const ys = availableYears(convs);
+    setNarrative(null);
+    if (bundle.conversations.length === 0) {
+      // Claude Code history or artifacts on their own: keep them and wait for the conversations.
+      setStage("landing");
+      return;
+    }
+    const ys = availableYears(bundle.conversations);
     const thisYear = new Date().getFullYear();
     setRange(ys.some((y) => y.year === thisYear) ? { kind: "year", year: thisYear } : ys[0] ? { kind: "year", year: ys[0].year } : { kind: "all" });
-    setNarrative(null);
     setStage("ready");
   };
 
   const handleFiles = (files: File[]) => {
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      setErrors(["No files we can use there. Drop your export ZIPs, or your Claude Code projects folder."]);
+      return;
+    }
+    // New drops add to what's loaded (e.g. the Claude Code folder after the conversations ZIP).
+    const base = isDemo ? emptyBundle() : data;
+    const returnTo: Stage = stage === "ready" ? "ready" : "landing";
     setErrors([]);
     setManifest(null);
     setStage("parsing");
@@ -55,23 +72,23 @@ export default function App() {
       worker.terminate();
       if (e.data.ok) {
         setErrors(e.data.errors);
-        loaded(e.data.conversations, false);
+        loaded(mergeBundles(base, e.data.bundle), false);
       } else {
         setErrors(e.data.manifest ? [] : [e.data.error]);
         setManifest(e.data.manifest ?? null);
-        setStage("landing");
+        setStage(returnTo);
       }
     };
     worker.onerror = () => {
       worker.terminate();
       setErrors(["Your browser couldn't read that file. Try a desktop browser, or upload just conversations.json."]);
-      setStage("landing");
+      setStage(returnTo);
     };
     worker.postMessage({ files });
   };
 
   const restart = () => {
-    setConversations([]);
+    setData(emptyBundle());
     setNarrative(null);
     setErrors([]);
     setManifest(null);
@@ -82,12 +99,14 @@ export default function App() {
     if (!stats) return [];
     return buildCards({
       stats,
+      code: codeStats,
+      made: madeStats,
       narrative,
       isDemo,
       unlockSlot: <UnlockCard onOpen={() => setUnlockOpen(true)} />,
-      summarySlot: <ShareCard stats={stats} narrative={narrative} onRestart={restart} />,
+      summarySlot: <ShareCard stats={stats} code={codeStats} narrative={narrative} onRestart={restart} />,
     });
-  }, [stats, narrative, isDemo]);
+  }, [stats, codeStats, madeStats, narrative, isDemo]);
 
   const startAt = narrative ? Math.max(0, cards.findIndex((c) => c.id === "ai-themes")) : 0;
 
@@ -132,6 +151,8 @@ export default function App() {
           range={range}
           setRange={(r) => { setRange(r); setNarrative(null); }}
           conversations={conversations}
+          data={data}
+          onAddFiles={handleFiles}
           errors={errors}
           isDemo={isDemo}
           onPlay={() => setStage("story")}
@@ -140,13 +161,19 @@ export default function App() {
       ) : (
         <>
           <Dropzone onFiles={handleFiles} parsing={stage === "parsing"} />
+          {stage !== "parsing" && !isDemo && data.conversations.length === 0 && extrasSummary(data) && (
+            <div className="mt-4 w-full max-w-xl rounded-2xl border border-emerald-300/40 bg-emerald-400/10 p-4 text-sm text-emerald-50" role="status">
+              <p className="font-semibold">✓ Got {extrasSummary(data)}.</p>
+              <p className="mt-1 text-emerald-100/80">Now drop your conversations ZIP too, and your Wrapped will be ready.</p>
+            </div>
+          )}
           {manifest && <ManifestPanel manifest={manifest} />}
           {errors.length > 0 && (
             <div className="mt-4 w-full max-w-xl rounded-2xl border border-rose-400/40 bg-rose-500/10 p-4 text-sm text-rose-100" role="alert">
               {errors.map((e) => <p key={e}>{e}</p>)}
             </div>
           )}
-          <button type="button" onClick={() => loaded(demoConversations(), true)}
+          <button type="button" onClick={() => loaded(demoBundle(), true)}
             className="mt-4 text-sm font-semibold text-white/70 underline decoration-white/30 underline-offset-4 hover:text-white">
             No export yet? Try it with demo data →
           </button>
@@ -165,10 +192,10 @@ export default function App() {
 function ManifestPanel({ manifest }: { manifest: ManifestInfo }) {
   return (
     <div className="mt-4 w-full max-w-xl rounded-2xl border border-sky-300/40 bg-sky-400/10 p-5 text-sm text-sky-50" role="status">
-      <p className="font-semibold">Almost there! That file is your export&apos;s download list, not your chats.</p>
+      <p className="font-semibold">Almost there! That file is your export&apos;s download list, not your data.</p>
       <ol className="mt-2 list-decimal space-y-1 pl-5 text-sky-100/85">
-        <li>Click below to download your conversations (you need to be signed in to Claude in this browser).</li>
-        <li>Drop the ZIP that downloads into the box above. No need to unzip it.</li>
+        <li>Click each button to download that file (you need to be signed in to Claude in this browser). Conversations is the one that matters most.</li>
+        <li>Drop the ZIPs into the box above, all at once or one by one. No need to unzip them.</li>
       </ol>
       <div className="mt-4 flex flex-wrap gap-2">
         {manifest.downloads.map((d) => (
@@ -194,7 +221,7 @@ function Dropzone({ onFiles, parsing }: { onFiles: (f: File[]) => void; parsing:
     <div
       onDragOver={(e) => { e.preventDefault(); setOver(true); }}
       onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); onFiles([...e.dataTransfer.files]); }}
+      onDrop={(e) => { e.preventDefault(); setOver(false); void filesFromDrop(e.dataTransfer).then(onFiles); }}
       className={`mt-10 flex w-full max-w-xl flex-col items-center rounded-3xl border-2 border-dashed p-10 text-center transition ${
         over ? "border-pink-300 bg-pink-400/10" : "border-white/25 bg-white/[0.04]"
       }`}
@@ -209,12 +236,19 @@ function Dropzone({ onFiles, parsing }: { onFiles: (f: File[]) => void; parsing:
         <>
           <p className="text-4xl">📦</p>
           <p className="mt-3 text-lg font-bold">Drop your export ZIP here</p>
-          <p className="text-sm text-white/60">ChatGPT or Claude. Drop both at once to combine them.</p>
-          <button type="button" onClick={() => input.current?.click()}
-            className="mt-5 rounded-full bg-white px-6 py-3 font-bold text-black hover:bg-white/90">
-            Choose file
-          </button>
-          <input ref={input} type="file" accept=".zip,.json,application/zip,application/json" multiple className="hidden"
+          <p className="text-sm text-white/60">ChatGPT or Claude. Drop several at once to combine them.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button type="button" onClick={() => input.current?.click()}
+              className="rounded-full bg-white px-6 py-3 font-bold text-black hover:bg-white/90">
+              Choose files
+            </button>
+            <FolderButton onFiles={onFiles} className="rounded-full border border-white/30 px-5 py-3 font-semibold text-white/90 hover:bg-white/10" />
+          </div>
+          <p className="mt-4 max-w-sm text-xs leading-relaxed text-white/50">
+            Use Claude Code? Add your <code className="text-white/70">.claude/projects</code> folder too
+            (on Windows: <code className="text-white/70">C:\Users\<i>you</i>\.claude\projects</code>) for a Claude Code chapter.
+          </p>
+          <input ref={input} type="file" accept=".zip,.json,.jsonl,application/zip,application/json" multiple className="hidden"
             onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
         </>
       )}
@@ -238,7 +272,7 @@ const STEPS: Record<Provider, { url: string; steps: string[] }> = {
       "Open claude.ai and click your initials (bottom-left) → Settings.",
       "Go to Privacy → Export data.",
       "Check your email for the download link (it expires, so grab it soon).",
-      "The email links to a download list (a .json manifest). Download the conversations ZIP from it and drop it above, or drop the manifest here and we'll give you the link.",
+      "The email links to a download list (a .json manifest). Drop it here and we'll give you the download links, then drop the ZIPs (conversations, claude_code_cloud, frames, projects) above.",
     ],
   },
 };
@@ -269,12 +303,14 @@ function HowTo() {
 }
 
 function ReadyPanel({
-  years, range, setRange, conversations, errors, isDemo, onPlay, onRestart,
+  years, range, setRange, conversations, data, onAddFiles, errors, isDemo, onPlay, onRestart,
 }: {
   years: { year: number; count: number }[];
   range: Range;
   setRange: (r: Range) => void;
   conversations: NormalizedConversation[];
+  data: ParsedBundle;
+  onAddFiles: (files: File[]) => void;
   errors: string[];
   isDemo: boolean;
   onPlay: () => void;
@@ -294,6 +330,7 @@ function ReadyPanel({
       <p className="mt-2 text-xl font-bold">
         {isDemo ? "Demo loaded: " : "Found "}{fmt(conversations.length)} conversations from {providers}
       </p>
+      {extrasSummary(data) && <p className="mt-1 text-sm text-white/70">plus {extrasSummary(data)}</p>}
       {errors.length > 0 && <p className="mt-1 text-xs text-amber-200">{errors.join(" ")}</p>}
       <p className="mt-5 text-sm font-semibold uppercase tracking-wider text-white/60">Wrap up</p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -309,7 +346,59 @@ function ReadyPanel({
         className="mt-7 w-full rounded-full bg-gradient-to-r from-violet-500 via-pink-500 to-orange-400 px-6 py-4 text-lg font-black shadow-lg shadow-pink-900/40 hover:brightness-110">
         ▶ Play my Wrapped
       </button>
-      <button type="button" onClick={onRestart} className="mt-3 text-sm text-white/60 hover:text-white">Use a different file</button>
+      {!isDemo && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
+          {data.codeSessions.every((s) => s.source !== "local") && (
+            <FolderButton onFiles={onAddFiles} label="＋ Add Claude Code history" className="font-semibold text-white/80 underline decoration-white/30 underline-offset-4 hover:text-white" />
+          )}
+          <AddFilesButton onFiles={onAddFiles} />
+        </div>
+      )}
+      <button type="button" onClick={onRestart} className="mt-3 text-sm text-white/60 hover:text-white">Start over with different files</button>
     </div>
+  );
+}
+
+/** "13 Claude Code sessions, 44 artifacts and 14 Projects", or "" when there's nothing extra. */
+function extrasSummary(d: ParsedBundle): string {
+  const parts = [
+    d.codeSessions.length && `${fmt(d.codeSessions.length)} Claude Code session${d.codeSessions.length === 1 ? "" : "s"}`,
+    d.artifacts.length && `${fmt(d.artifacts.length)} artifact${d.artifacts.length === 1 ? "" : "s"}`,
+    d.projects.length && `${fmt(d.projects.length)} Project${d.projects.length === 1 ? "" : "s"}`,
+  ].filter(Boolean) as string[];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
+}
+
+/** Opens a folder picker and passes on the Claude Code session logs inside. */
+function FolderButton({ onFiles, className, label = "Choose Claude Code folder" }: { onFiles: (f: File[]) => void; className: string; label?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" onClick={() => input.current?.click()} className={className}>{label}</button>
+      <input
+        ref={(el) => {
+          input.current = el;
+          el?.setAttribute("webkitdirectory", "");
+        }}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(e) => { onFiles(filesFromFolderInput(e.target.files)); e.target.value = ""; }}
+      />
+    </>
+  );
+}
+
+function AddFilesButton({ onFiles }: { onFiles: (f: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" onClick={() => input.current?.click()}
+        className="font-semibold text-white/80 underline decoration-white/30 underline-offset-4 hover:text-white">
+        ＋ Add more export files
+      </button>
+      <input ref={input} type="file" accept=".zip,.json,.jsonl,application/zip,application/json" multiple className="hidden"
+        onChange={(e) => { onFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+    </>
   );
 }

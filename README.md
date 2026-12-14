@@ -6,9 +6,22 @@ A Spotify-Wrapped-style story for your AI chat history. Drop in a ChatGPT or Cla
 
 ## Getting an export
 - **ChatGPT:** Settings → Data controls → Export data → Confirm → download ZIP from email.
-- **Claude:** Settings → Privacy → Export data → download ZIP from email.
+- **Claude:** Settings → Privacy → Export data. The email links to a download list (a `manifest-….json`); drop it on the site to get the download buttons, or open the links yourself.
 
-Drop the ZIP as-is (both at once to combine). A bare `conversations.json` also works.
+Drop the ZIPs as-is, all at once or one at a time (they're combined). A bare `conversations.json` also works.
+
+What's read from a Claude export:
+
+| File | Used for |
+|---|---|
+| `conversations-000.zip` | All the chat cards |
+| `claude_code_cloud-000.zip` | Claude Code chapter (cloud sessions) |
+| `frames-000.zip` (artifacts) | "Things you made" card |
+| `projects-000.zip` | "Things you made" card (names and counts only) |
+| `memories-000.zip`, `light_metadata-000.zip` | Never read: skipped before unzipping (they hold Claude's memory text, account details and login IPs) |
+
+### Claude Code history
+Local Claude Code sessions aren't in the export. They live in `~/.claude/projects` (Windows: `C:\Users\<you>\.claude\projects`). Drag that folder (or the whole `.claude` folder) onto the page, or use "Choose Claude Code folder". Only the `<uuid>.jsonl` session logs are read, and only counts are kept: time, prompts, tools, commands, files and lines edited, tokens and models. Prompt text and file contents aren't stored.
 
 ## Optional "AI insights" unlock
 The site builds a prompt from a time-spread sample of your own messages (~11K tokens max). You paste it into your own ChatGPT/Claude, paste the JSON reply back, and get AI-written cards (themes, funniest prompt, obsession, roast, compliment). The site never calls an AI API.
@@ -28,7 +41,9 @@ The site is a fully static export (`npm run build` writes it to `out/`), so any 
 **GitHub Pages:** in the repo go to Settings → Pages → Source and pick **GitHub Actions**. Every push to `main` then runs `.github/workflows/deploy.yml`, which tests, builds and publishes the site to `https://<user>.github.io/<repo>/`. The workflow sets `PAGES_BASE_PATH` so assets load from the `/<repo>` subpath; locally it is unset and the site serves from `/`.
 
 ## Where things live
-- `lib/parsers/`: ChatGPT and Claude export → normalized conversations
+- `lib/parsers/`: ChatGPT and Claude export → normalized conversations; `code.ts` reads Claude Code logs, artifacts and Projects
+- `lib/codeStats.ts`: Claude Code and "things you made" stats (active time, languages, tools, commands, tokens)
+- `components/collectFiles.ts`: folder drops and folder picking
 - `lib/stats.ts`: all numeric stats and heuristic cards (topics, unique prompt, persona)
 - `lib/text.ts`: stopwords and topic keyword lists (tune these!)
 - `lib/percentile.ts`: the modeled "top X%" curve (constants are guesses; always labeled "estimated")

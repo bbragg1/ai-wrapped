@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { parseExport, ExportFormatError, ExportManifestError } from "@/lib/parsers";
+import { parseExport, parseFiles, mergeBundles, emptyBundle, ExportFormatError, ExportManifestError, commandPrograms } from "@/lib/parsers";
+import { computeCodeStats, computeMadeStats, durationLabel, modelLabel } from "@/lib/codeStats";
+import { filesFromFolderInput } from "@/components/collectFiles";
 import { parseChatGPT } from "@/lib/parsers/chatgpt";
 import { parseClaude } from "@/lib/parsers/claude";
 import { availableYears, computeStats } from "@/lib/stats";
@@ -72,7 +74,11 @@ describe("parseExport", () => {
     }
     expect(err).toBeInstanceOf(ExportManifestError);
     const m = err as ExportManifestError;
-    expect(m.downloads).toEqual([{ filename: "conversations-000.zip", url: "https://claude.ai/export/x/download/c" }]);
+    // Files the site reads are offered; unsafe URLs never are.
+    expect(m.downloads).toEqual([
+      { filename: "projects-000.zip", url: "https://claude.ai/export/x/download/p" },
+      { filename: "conversations-000.zip", url: "https://claude.ai/export/x/download/c" },
+    ]);
     expect(m.expiresAt).toBe(Date.parse("2026-12-14T20:01:34Z"));
   });
 });
@@ -141,5 +147,148 @@ describe("narrative unlock", () => {
     expect(parseNarrative("here: " + JSON.stringify(obj) + " enjoy").ok).toBe(true);
     expect(parseNarrative("no json here").ok).toBe(false);
     expect(parseNarrative('{"persona": {}}').ok).toBe(false);
+  });
+});
+
+const jsonl = (rows: unknown[]) => strToU8(rows.map((r) => JSON.stringify(r)).join("\n") + "\n{\"partial");
+const T = (min: number) => new Date(Date.UTC(2026, 10, 2, 15, min)).toISOString();
+
+function localLog() {
+  const base = { sessionId: "s1", cwd: "C:\\Users\\me\\my-app", isSidechain: false };
+  return [
+    { type: "ai-title", sessionId: "s1", aiTitle: "Add login page" },
+    { ...base, type: "user", timestamp: T(0), message: { role: "user", content: [{ type: "text", text: "<ide_opened_file>x</ide_opened_file>" }, { type: "text", text: "build a login page" }] } },
+    { ...base, type: "user", timestamp: T(0), isMeta: true, message: { role: "user", content: "meta" } },
+    { ...base, type: "user", timestamp: T(1), message: { role: "user", content: "[Request interrupted by user]" } },
+    // One API reply split over two records: usage must count once.
+    { ...base, type: "assistant", timestamp: T(1), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 },
+      content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "cd app && git status | head -5" } }] } },
+    { ...base, type: "assistant", timestamp: T(2), message: { id: "m1", model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 1000, cache_creation_input_tokens: 50 },
+      content: [{ type: "tool_use", id: "t2", name: "Write", input: { file_path: "src/Login.tsx", content: "a\nb\nc\nd\ne" } }] } },
+    { ...base, type: "user", timestamp: T(2), toolUseResult: {}, message: { role: "user", content: [{ type: "tool_result", content: "ok" }] } },
+    { ...base, type: "assistant", timestamp: T(3), message: { id: "m2", model: "claude-opus-5-5", usage: { output_tokens: 20 },
+      content: [{ type: "tool_use", id: "t3", name: "Edit", input: { file_path: "src/Login.tsx", old_string: "a", new_string: "x\ny\nz" } }] } },
+    // Subagent traffic is skipped; the parent's tool call already counts.
+    { ...base, isSidechain: true, type: "assistant", timestamp: T(4), message: { id: "m3", usage: { output_tokens: 999 }, content: [{ type: "tool_use", id: "t4", name: "Read", input: {} }] } },
+    // A second burst 40 minutes later, after a break.
+    { ...base, type: "user", timestamp: T(43), message: { role: "user", content: "now add tests" } },
+    { ...base, type: "assistant", timestamp: T(48), message: { id: "m4", model: "claude-sonnet-5-5", usage: { output_tokens: 5 }, content: [{ type: "text", text: "done" }] } },
+  ];
+}
+
+describe("Claude Code parsing", () => {
+  it("reads local session logs: prompts, tools, lines, tokens counted once", () => {
+    const { bundle, errors } = parseFiles([{ name: "0b4c1f7e-1111-4222-8333-944445555666.jsonl", bytes: jsonl(localLog()) }]);
+    expect(errors).toEqual([]);
+    expect(bundle.codeSessions).toHaveLength(1);
+    const s = bundle.codeSessions[0];
+    expect(s).toMatchObject({ source: "local", project: "my-app", title: "Add login page", prompts: 2, linesWritten: 8 });
+    expect(s.tools).toEqual({ Bash: 1, Write: 1, Edit: 1 });
+    expect(s.commands).toEqual({ git: 1 });
+    expect(s.files).toEqual({ "src/Login.tsx": 2 });
+    expect(s.tokens).toEqual({ input: 10, output: 125, cacheRead: 1000, cacheWrite: 50 });
+    expect(s.models).toEqual({ "claude-opus-5-5": 2, "claude-sonnet-5-5": 1 });
+  });
+
+  it("reads every export ZIP and skips the ones it shouldn't touch, without errors", () => {
+    const cloud = zipSync({
+      "claude_code_cloud/channel_session_transcripts.json": strToU8(JSON.stringify({ claude_code_cloud: [
+        { session_id: "c1", created_at: T(0), role: "user", content: [{ type: "text", text: "fix the build" }] },
+        { session_id: "c1", created_at: T(1), role: "assistant", content: [{ type: "tool_use", name: "Bash", input: JSON.stringify({ command: "npm run build" }) }] },
+        { session_id: "c1", created_at: T(2), role: "assistant", content: [{ type: "tool_use", name: "post_message", input: "{}" }] },
+      ] })),
+      "claude_code_cloud/agents.json": strToU8(JSON.stringify({ claude_code_cloud: [{ agent_id: "a" }] })),
+    });
+    const frames = zipSync({ "artifacts/artifacts.json": strToU8(JSON.stringify({ artifacts: [
+      { id: "1", title: "Timer", type: "code", created_at: T(0), view_count: 7 },
+      { id: "2", title: "Notes", type: "claude_docs", created_at: T(0), view_count: 0 },
+    ] })) });
+    const projects = zipSync({
+      "projects/p1.json": strToU8(JSON.stringify({ uuid: "p1", name: "Thesis", is_starter_project: false, created_at: T(0), docs: [{}, {}] })),
+      "projects/p2.json": strToU8(JSON.stringify({ uuid: "p2", name: "How to use Claude", is_starter_project: true, created_at: T(0), docs: [] })),
+    });
+    const meta = zipSync({ "users.json": strToU8("[]"), "login_history.json": strToU8("{}") });
+    const memories = zipSync({ "memories/x.json": strToU8("{}") });
+    const { bundle, errors } = parseFiles([
+      { name: "claude_code_cloud-000.zip", bytes: cloud },
+      { name: "frames-000.zip", bytes: frames },
+      { name: "projects-000.zip", bytes: projects },
+      { name: "light_metadata-000.zip", bytes: meta },
+      { name: "memories-000.zip", bytes: memories },
+    ]);
+    expect(errors).toEqual([]);
+    expect(bundle.codeSessions).toHaveLength(1);
+    expect(bundle.codeSessions[0]).toMatchObject({ source: "cloud", prompts: 1, tools: { Bash: 1, post_message: 1 }, commands: { npm: 1 } });
+    expect(bundle.artifacts.map((a) => a.title)).toEqual(["Timer", "Notes"]);
+    expect(bundle.projects).toEqual([{ name: "Thesis", createdAt: Date.parse(T(0)), docs: 2 }]);
+  });
+
+  it("merging re-dropped data replaces instead of double counting", () => {
+    const { bundle } = parseFiles([{ name: "0b4c1f7e-1111-4222-8333-944445555666.jsonl", bytes: jsonl(localLog()) }]);
+    const merged = mergeBundles(mergeBundles(emptyBundle(), bundle), bundle);
+    expect(merged.codeSessions).toHaveLength(1);
+  });
+
+  it("splits shell commands into programs", () => {
+    expect(commandPrograms("cd /x && FOO=1 npm test 2>&1 | tail -5; git push")).toEqual(["npm", "git"]);
+    // Heredoc bodies, quoted separators and loop syntax aren't commands.
+    expect(commandPrograms("python - <<'EOF'\nfor x in y:\n    print(x)\nEOF\ngit status")).toEqual(["python", "git"]);
+    expect(commandPrograms('grep -E "Tests |Error; x" file && for i in 1 2; do npx vitest run; done')).toEqual(["grep", "npx"]);
+    expect(commandPrograms("timeout 90 node e2e.mjs")).toEqual(["node"]);
+    expect(commandPrograms("C:/Python/python.exe -I x.py")).toEqual(["python"]);
+    expect(commandPrograms("python3 a.py; pip3 install x")).toEqual(["python", "pip"]);
+  });
+});
+
+describe("Claude Code stats", () => {
+  const { bundle } = parseFiles([{ name: "0b4c1f7e-1111-4222-8333-944445555666.jsonl", bytes: jsonl(localLog()) }]);
+  const c = computeCodeStats(bundle.codeSessions, { kind: "year", year: 2026 })!;
+
+  it("counts active time, skipping breaks", () => {
+    // Burst 1: 0 → 3 min. Burst 2: 43 → 48 min. The 40-minute break doesn't count.
+    expect(Math.round(c.hours * 60)).toBe(8);
+    expect(durationLabel(c.hours)).toBe("8 min");
+  });
+  it("labels languages, tools and models", () => {
+    expect(c.languages).toEqual([{ name: "TypeScript", count: 2 }]);
+    expect(c.tools[0]).toEqual({ name: "Running commands", count: 1 });
+    expect(c.models.map((m) => m.name)).toEqual(["Opus 5.5", "Sonnet 5.5"]);
+    expect(c.tokens).toEqual({ input: 1060, output: 125, total: 1185 });
+    expect(c.biggestSession?.title).toBe("Add login page");
+  });
+  it("filters by year", () => {
+    expect(computeCodeStats(bundle.codeSessions, { kind: "year", year: 2025 })).toBeNull();
+  });
+  it("reads model ids old and new", () => {
+    expect(modelLabel("claude-opus-4-1-20250805")).toBe("Opus 4.1");
+    expect(modelLabel("claude-sonnet-4-20250514")).toBe("Sonnet 4");
+    expect(modelLabel("claude-3-5-sonnet-20241022")).toBe("Sonnet 3.5");
+    expect(modelLabel("gpt-5")).toBe("gpt-5");
+  });
+  it("summarizes artifacts and projects", () => {
+    const m = computeMadeStats(
+      [{ title: "Timer", type: "code", createdAt: Date.parse(T(0)), views: 7 }, { title: "Notes", type: "claude_docs", createdAt: Date.parse(T(0)), views: 0 }],
+      [{ name: "Thesis", createdAt: Date.parse(T(0)), docs: 2 }],
+      { kind: "all" },
+    )!;
+    expect(m).toMatchObject({ artifacts: 2, mostViewed: { title: "Timer", views: 7 }, projects: 1, projectNames: ["Thesis"] });
+    expect(m.byType.map((t) => t.name).sort()).toEqual(["Apps & pages", "Docs"]);
+  });
+});
+
+describe("folder picking", () => {
+  it("keeps only Claude Code session logs, and only under .claude/projects", () => {
+    const uuid = "0b4c1f7e-1111-4222-8333-944445555666";
+    const paths = [
+      `projects/c--Users-me-app/${uuid}.jsonl`,
+      `.claude/projects/c--Users-me-app/${uuid}.jsonl`,
+      `.claude/projects/c--Users-me-app/${uuid}/subagents/agent-1.jsonl`,
+      `.claude/projects/c--Users-me-app/${uuid}/tool-results/${uuid}.jsonl`,
+      ".claude/history.jsonl",
+      `.claude/file-history/${uuid}.jsonl`,
+      `.claude/settings.json`,
+    ];
+    const list = paths.map((p) => ({ name: p.split("/").pop(), webkitRelativePath: p })) as unknown as FileList;
+    expect(filesFromFolderInput(list).map((f) => f.webkitRelativePath)).toEqual(paths.slice(0, 2));
   });
 });

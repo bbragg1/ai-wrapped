@@ -1,3 +1,5 @@
+import type { Artifact, ClaudeProject, CodeSession } from "./parsers/code";
+import type { ParsedBundle } from "./parsers";
 import type { NormalizedConversation, NormalizedMessage, Provider } from "./parsers/types";
 
 // Synthetic history so people can try the experience before their export arrives.
@@ -77,4 +79,67 @@ export function demoConversations(year = new Date().getFullYear()): NormalizedCo
     });
   }
   return out;
+}
+
+const DEMO_PROJECTS: { name: string; files: string[]; titles: string[] }[] = [
+  { name: "portfolio-site", files: ["src/app/page.tsx", "src/components/Hero.tsx", "src/app/globals.css", "README.md"], titles: ["Add dark mode toggle", "Fix mobile nav overflow", "Deploy to GitHub Pages"] },
+  { name: "budget-bot", files: ["bot/main.py", "bot/parser.py", "tests/test_parser.py", "requirements.txt"], titles: ["Parse bank CSV exports", "Add monthly summary command", "Write parser tests"] },
+  { name: "cs-homework", files: ["hw4/solver.ml", "hw4/solver.mli", "hw4/test.ml"], titles: ["Explain the type error in solver.ml", "Speed up the solver"] },
+];
+
+function demoCodeSessions(year: number): CodeSession[] {
+  const rand = rng(7);
+  const out: CodeSession[] = [];
+  const start = new Date(year, 2, 1).getTime();
+  const end = Math.min(Date.now(), new Date(year, 11, 31).getTime());
+  for (let i = 0; i < 18; i++) {
+    const proj = DEMO_PROJECTS[i % DEMO_PROJECTS.length];
+    const day = start + Math.floor(rand() * Math.max(1, (end - start) / 86_400_000)) * 86_400_000;
+    let ts = day + (rand() < 0.3 ? 23 : 14 + Math.floor(rand() * 6)) * 3_600_000;
+    const activity: number[] = [];
+    const turns = 15 + Math.floor(rand() * 60);
+    for (let t = 0; t < turns; t++) {
+      activity.push(ts);
+      ts += 20_000 + rand() * 150_000;
+    }
+    const files: Record<string, number> = {};
+    for (const f of proj.files) if (rand() < 0.7) files[f] = 1 + Math.floor(rand() * 6);
+    const edits = Object.values(files).reduce((a, b) => a + b, 0);
+    out.push({
+      id: `demo-code-${i}`,
+      source: i % 6 === 5 ? "cloud" : "local",
+      title: proj.titles[i % proj.titles.length],
+      project: proj.name,
+      start: activity[0],
+      end: activity[activity.length - 1],
+      activity,
+      prompts: Math.ceil(turns / 4),
+      tools: { Bash: Math.floor(turns * 0.6), Read: Math.floor(turns * 0.4), Edit: edits, Write: Math.ceil(edits / 3), Grep: Math.floor(turns * 0.15) },
+      commands: { git: 2 + Math.floor(rand() * 5), npm: Math.floor(rand() * 6), python: Math.floor(rand() * 4) },
+      files,
+      linesWritten: edits * (12 + Math.floor(rand() * 30)),
+      tokens: { input: turns * 3_000, output: turns * 900, cacheRead: turns * 40_000, cacheWrite: turns * 5_000 },
+      models: { "claude-opus-5-5": Math.ceil(turns * 0.8), "claude-sonnet-5-5": Math.floor(turns * 0.2) },
+    });
+  }
+  return out;
+}
+
+function demoArtifacts(year: number): { artifacts: Artifact[]; projects: ClaudeProject[] } {
+  const at = (m: number) => new Date(year, m, 10).getTime();
+  const titles: [string, string][] = [
+    ["Pomodoro timer", "code"], ["Trip budget planner", "claude_sheets"], ["Lab report draft", "claude_docs"],
+    ["Habit tracker", "code"], ["Resume v3", "claude_docs"], ["Poster mockup", "claude_design"], ["Flashcards: Bio 201", "code"],
+  ];
+  return {
+    artifacts: titles.map(([title, type], i) => ({ title, type, createdAt: at(i + 1), views: [12, 3, 1, 40, 2, 5, 9][i] })),
+    projects: [
+      { name: "Thesis research", createdAt: at(2), docs: 4 },
+      { name: "Job hunt", createdAt: at(5), docs: 2 },
+    ],
+  };
+}
+
+export function demoBundle(year = new Date().getFullYear()): ParsedBundle {
+  return { conversations: demoConversations(year), codeSessions: demoCodeSessions(year), ...demoArtifacts(year) };
 }
