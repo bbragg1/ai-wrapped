@@ -87,6 +87,16 @@ const DEMO_PROJECTS: { name: string; files: string[]; titles: string[] }[] = [
   { name: "cs-homework", files: ["hw4/solver.ml", "hw4/solver.mli", "hw4/test.ml"], titles: ["Explain the type error in solver.ml", "Speed up the solver"] },
 ];
 
+/** Demo prompts: short replies repeat, so "your go-to replies" has something to show. */
+const DEMO_PROMPTS = [
+  "yes", "continue", "yes", "do it", "continue", "yes", "push it", "looks good, ship it", "do it",
+  "please add a dark mode toggle to the header", "why is the build failing?", "it still doesn't work",
+  "can you write tests for the parser please", "thanks! now deploy it", "why does this render twice?",
+  "the nav STILL overflows on mobile", "fix the type error in solver.ml", "explain this error",
+  "still broken, same error as before", "please clean up the imports", "WHY IS IT DOING THAT",
+  "make the summary command show totals by category", "thank you, that worked",
+];
+
 /** Synthetic Claude Code sessions spread over [from, to]. */
 export function demoCodeSessions(from: number, to: number): CodeSession[] {
   const rand = rng(7);
@@ -121,6 +131,11 @@ export function demoCodeSessions(from: number, to: number): CodeSession[] {
       linesWritten: edits * (12 + Math.floor(rand() * 30)),
       tokens: { input: turns * 3_000, output: turns * 900, cacheRead: turns * 40_000, cacheWrite: turns * 5_000 },
       models: { "claude-opus-5-5": Math.ceil(turns * 0.8), "claude-sonnet-5-5": Math.floor(turns * 0.2) },
+      promptTexts: Array.from({ length: Math.ceil(turns / 4) }, () => DEMO_PROMPTS[Math.floor(rand() * DEMO_PROMPTS.length)]),
+      interrupts: rand() < 0.4 ? 1 + Math.floor(rand() * 2) : 0,
+      rejections: rand() < 0.2 ? 1 : 0,
+      toolErrors: Math.floor(turns * 0.06),
+      commandErrors: Math.floor(turns * 0.04),
     });
   }
   return out;

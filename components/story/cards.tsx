@@ -7,6 +7,7 @@ import { formatTopPercent } from "@/lib/percentile";
 import type { WrappedStats } from "@/lib/stats";
 import type { MadeStats } from "@/lib/codeStats";
 import { argmax, compact, dateLabel, fmt, hourLabel, MONTHS, MONTHS_SHORT, WEEKDAYS } from "@/lib/format";
+import { Guess } from "./Guess";
 import { AnimatedNumber, Bars, Big, Fine, Kicker, Pill, Reveal, Stat, Sub, THEMES, type Theme } from "./primitives";
 
 export interface CardDef {
@@ -69,30 +70,40 @@ export function buildCards(opts: {
   });
 
   const novels = s.wordsTyped / NOVEL_WORDS;
+  const wordsReveal = (first: number) => (
+    <>
+      <Reveal step={first}><Big className="text-7xl sm:text-8xl"><AnimatedNumber value={s.wordsTyped} format={compact} /></Big></Reveal>
+      <Reveal step={first + 0.5}><Sub>words to your AI</Sub></Reveal>
+      <Reveal step={first + 1.5}>
+        <Sub className="text-2xl">
+          {novels >= 1
+            ? <>That’s <b>{novels.toFixed(1)}</b> novels’ worth.</>
+            : <>That’s about <b>{fmt(s.wordsTyped / PAGE_WORDS)}</b> pages of a book.</>}
+        </Sub>
+      </Reveal>
+      <Reveal step={first + 2}>
+        <div className="grid grid-cols-2 gap-3 pt-2">
+          <div className="rounded-2xl bg-black/25 p-4"><p className="text-3xl font-black">≈{compact(s.tokensIn)}</p><p className="text-sm text-white/70">tokens you sent</p></div>
+          <div className="rounded-2xl bg-black/25 p-4"><p className="text-3xl font-black">≈{compact(s.tokensOut)}</p><p className="text-sm text-white/70">tokens it wrote back</p></div>
+        </div>
+      </Reveal>
+      <Reveal step={first + 2.5}><Fine>Tokens estimated at about 4 characters each.</Fine></Reveal>
+    </>
+  );
   cards.push({
     id: "words",
     theme: THEMES.sunset,
-    content: (
-      <>
-        <Reveal><Kicker>You typed</Kicker></Reveal>
-        <Reveal step={1}><Big className="text-7xl sm:text-8xl"><AnimatedNumber value={s.wordsTyped} format={compact} /></Big></Reveal>
-        <Reveal step={1.5}><Sub>words to your AI</Sub></Reveal>
-        <Reveal step={3}>
-          <Sub className="text-2xl">
-            {novels >= 1
-              ? <>That’s <b>{novels.toFixed(1)}</b> novels’ worth.</>
-              : <>That’s about <b>{fmt(s.wordsTyped / PAGE_WORDS)}</b> pages of a book.</>}
-          </Sub>
-        </Reveal>
-        <Reveal step={4}>
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <div className="rounded-2xl bg-black/25 p-4"><p className="text-3xl font-black">≈{compact(s.tokensIn)}</p><p className="text-sm text-white/70">tokens you sent</p></div>
-            <div className="rounded-2xl bg-black/25 p-4"><p className="text-3xl font-black">≈{compact(s.tokensOut)}</p><p className="text-sm text-white/70">tokens it wrote back</p></div>
-          </div>
-        </Reveal>
-        <Reveal step={4.5}><Fine>Tokens estimated at about 4 characters each.</Fine></Reveal>
-      </>
-    ),
+    content:
+      s.wordsTyped > 0 ? (
+        <Guess question="How many words do you think you typed to your AI?" actual={s.wordsTyped} format={compact}>
+          {wordsReveal(0.5)}
+        </Guess>
+      ) : (
+        <>
+          <Reveal><Kicker>You typed</Kicker></Reveal>
+          {wordsReveal(1)}
+        </>
+      ),
   });
 
   if (s.providers.length > 0) {

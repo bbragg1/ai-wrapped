@@ -1,6 +1,6 @@
 "use client";
 
-import { durationLabel, type CodeStats } from "@/lib/codeStats";
+import { codePersona, durationLabel, type CodeStats } from "@/lib/codeStats";
 import { argmax, compact, dateLabel, fmt, hourLabel } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
 import { Mini } from "./share/formats";
@@ -12,6 +12,7 @@ import { Kicker, Reveal } from "./story/primitives";
 export function CodeShareCard({ stats: c, from, to, onRestart }: { stats: CodeStats; from: number; to: number; onRestart: () => void }) {
   const { ref, image } = useShareImage("claude-code-wrapped.png");
   const top = c.projects[0];
+  const persona = codePersona(c);
   return (
     <>
       <Reveal><Kicker>That’s a wrap</Kicker></Reveal>
@@ -24,8 +25,11 @@ export function CodeShareCard({ stats: c, from, to, onRestart }: { stats: CodeSt
           >
             <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-white/80">Claude Code Wrapped</p>
             <p className="mt-1 text-[11px] font-semibold text-white/75">{dateLabel(from)} – {dateLabel(to, true)}</p>
-            <p className="mt-4 text-5xl leading-none">🛠️</p>
-            <p className="mt-2 text-[34px] font-black leading-none">{durationLabel(c.hours)}</p>
+            <p className="mt-4 flex items-center gap-2">
+              <span className="text-4xl leading-none">{persona.emoji}</span>
+              <span className="line-clamp-2 text-lg font-black leading-tight">{persona.name}</span>
+            </p>
+            <p className="mt-3 text-[34px] font-black leading-none">{durationLabel(c.hours)}</p>
             <p className="mt-1 text-xs font-semibold text-white/90">building with Claude Code</p>
             <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3">
               <Mini value={fmt(c.sessions)} label="sessions" />

@@ -97,6 +97,107 @@ export interface CodeStats {
   byHour: number[];
   lateNightPct: number;
   biggestSession: { title: string; project: string; hours: number; prompts: number; toolCalls: number } | null;
+  talk: TalkStats;
+  /** Esc presses, declined actions and errors along the way. */
+  friction: { interrupts: number; rejections: number; toolErrors: number; commandErrors: number; commandsRun: number };
+  mostEditedFile: { name: string; project: string; edits: number; sessions: number } | null;
+  /** Share of tool calls spent reading/searching, editing, running commands and on subagents (0–1). */
+  toolMix: { read: number; edit: number; run: number; delegate: number };
+}
+
+/** How you write to Claude Code, from the prompt texts. */
+export interface TalkStats {
+  avgWords: number;
+  longestWords: number;
+  /** Short replies you sent again and again ("yes", "continue"), most-used first. */
+  goTo: { text: string; count: number }[];
+  /** Share of prompts that were short replies (four words or fewer). */
+  shortShare: number;
+  please: number;
+  thanks: number;
+  whys: number;
+  /** Prompts reporting that something still doesn't work. */
+  stillBroken: number;
+  /** Prompts with a word or two in ALL CAPS. */
+  caps: number;
+}
+
+const SHORT_REPLY_WORDS = 4;
+const PLEASE = /\b(please|pls|plz)\b/i;
+const THANKS = /\b(thanks|thank you|thx|ty)\b/i;
+const WHY = /\bwhy\b/i;
+const STILL_BROKEN = /\bstill (doesn'?t|does not|isn'?t|is not|not|broken|fail\w*|the same|happening|there|wrong)\b|\b(doesn'?t|does not|didn'?t|not|isn'?t) work(ing|s)?\b|\bsame (error|issue|problem)\b/i;
+/** All-caps words that are names, not shouting. */
+const ACRONYMS = new Set(["API", "APIS", "JSON", "HTML", "HTTP", "HTTPS", "CSS", "SQL", "URL", "URLS", "CLI", "SDK", "README", "TODO", "CORS", "UUID", "YAML", "TOML", "ASCII", "UTF", "NULL", "TRUE", "FALSE", "AWS", "GCP", "PDF", "PNG", "JPG", "SVG", "CSV", "XML", "UI", "UX", "AI", "LLM", "MCP", "PR", "PRS", "CI", "CD", "ID", "IDS", "OK", "DB", "OS", "VS", "JS", "TS", "JSX", "TSX", "NPM", "GPU", "CPU", "RAM", "SSH", "DNS", "IP", "ENV", "EOF", "MD", "TLDR", "ASAP", "FAQ", "OAUTH", "JWT", "REST", "CRUD", "SSR", "SPA", "PWA", "IOS", "MVP", "NOT"]);
+
+/** True when a prompt shouts: an all-caps word of 4+ letters, or two caps words in a row, that aren't acronyms. */
+function shouts(text: string): boolean {
+  const words = text.split(/[^A-Za-z']+/).filter(Boolean);
+  let run = 0;
+  for (const w of words) {
+    const caps = w.length >= 2 && w === w.toUpperCase() && /[A-Z]/.test(w) && !ACRONYMS.has(w.replace(/'/g, ""));
+    if (!caps) { run = 0; continue; }
+    run++;
+    if (w.length >= 4 || run >= 2) return true;
+  }
+  return false;
+}
+
+const normalizeReply = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
+
+export function talkStats(prompts: string[]): TalkStats {
+  const replies = new Map<string, number>();
+  let words = 0, longest = 0, short = 0, please = 0, thanks = 0, whys = 0, stillBroken = 0, caps = 0;
+  for (const p of prompts) {
+    const n = p.split(/\s+/).filter(Boolean).length;
+    words += n;
+    longest = Math.max(longest, n);
+    if (n <= SHORT_REPLY_WORDS) {
+      short++;
+      const r = normalizeReply(p);
+      if (r && r.length <= 30) add(replies, r, 1);
+    }
+    if (PLEASE.test(p)) please++;
+    if (THANKS.test(p)) thanks++;
+    if (WHY.test(p)) whys++;
+    if (STILL_BROKEN.test(p)) stillBroken++;
+    if (shouts(p)) caps++;
+  }
+  return {
+    avgWords: prompts.length ? Math.round(words / prompts.length) : 0,
+    longestWords: longest,
+    goTo: top(replies, 3).filter((r) => r.count >= 2).map((r) => ({ text: r.name, count: r.count })),
+    shortShare: prompts.length ? short / prompts.length : 0,
+    please, thanks, whys, stillBroken, caps,
+  };
+}
+
+export interface CodePersona {
+  name: string;
+  emoji: string;
+  blurb: string;
+  /** The number behind the pick, e.g. "62% of your prompts were four words or fewer." */
+  why?: string;
+}
+
+/** Your Claude Code persona: whichever trait stands out most against its threshold. */
+export function codePersona(c: CodeStats): CodePersona {
+  const avgSessionHours = c.sessions ? c.hours / c.sessions : 0;
+  const stops = c.friction.interrupts + c.friction.rejections;
+  const pushback = c.prompts ? stops / c.prompts : 0;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const candidates: [number, CodePersona][] = [
+    [c.lateNightPct / 25, { name: "The Night Shift Shipper", emoji: "🌙", blurb: "Your best ideas show up after midnight, and so do you.", why: `${c.lateNightPct}% of your activity came after midnight.` }],
+    [c.toolMix.delegate / 0.06, { name: "The Delegator", emoji: "🧑‍✈️", blurb: "Why do it yourself when Claude can send out a whole team?", why: `${pct(c.toolMix.delegate)} of Claude’s tool calls sent out subagents.` }],
+    [c.toolMix.read / 0.5, { name: "The Explorer", emoji: "🧭", blurb: "You read the map before you move: lots of reading and searching.", why: `${pct(c.toolMix.read)} of Claude’s tool calls were reading and searching.` }],
+    [c.toolMix.edit / 0.35, { name: "The Refactorer", emoji: "🛠️", blurb: "Always reshaping something. Your files never stay the same for long.", why: `${pct(c.toolMix.edit)} of Claude’s tool calls were edits.` }],
+    [c.toolMix.run / 0.45, { name: "The Operator", emoji: "💻", blurb: "Terminal first: builds, tests and git, over and over.", why: `${pct(c.toolMix.run)} of Claude’s tool calls were terminal commands.` }],
+    [avgSessionHours / 1.5, { name: "The Marathoner", emoji: "🏃", blurb: "Long sessions and deep focus. Breaks are for other people.", why: `Your sessions averaged ${durationLabel(avgSessionHours)}.` }],
+    [pushback / 0.08, { name: "The Backseat Driver", emoji: "🚗", blurb: "You know exactly what you want, and you’ll hit Esc to get it.", why: `You stopped Claude or told it no ${stops} times.` }],
+    [c.talk.shortShare / 0.35, { name: "The Yes-Sayer", emoji: "✅", blurb: "“yes”, “continue”, “do it”. You trust the process.", why: `${pct(c.talk.shortShare)} of your prompts were four words or fewer.` }],
+  ];
+  const [score, best] = candidates.reduce((a, b) => (b[0] > a[0] ? b : a));
+  return score >= 1 ? best : { name: "The Builder", emoji: "🧱", blurb: "Steady, hands-on building, with a bit of everything." };
 }
 
 export interface MadeStats {
@@ -117,6 +218,10 @@ export function computeCodeStats(all: CodeSession[], range: Range): CodeStats | 
   const toolLabels = new Map<string, number>();
   const commands = new Map<string, number>();
   const files = new Map<string, number>();
+  const fileSessions = new Map<string, number>();
+  const fileProject = new Map<string, string>();
+  const promptTexts: string[] = [];
+  const friction = { interrupts: 0, rejections: 0, toolErrors: 0, commandErrors: 0, commandsRun: 0 };
   const models = new Map<string, number>();
   const projects = new Map<string, { ms: number; sessions: number }>();
   const days = new Set<string>();
@@ -140,7 +245,17 @@ export function computeCodeStats(all: CodeSession[], range: Range): CodeStats | 
       if (!HIDDEN_TOOLS.has(k)) add(toolLabels, toolLabel(k), v);
     }
     for (const [k, v] of Object.entries(s.commands)) add(commands, k, v);
-    for (const [k, v] of Object.entries(s.files)) add(files, k, v);
+    for (const [k, v] of Object.entries(s.files)) {
+      add(files, k, v);
+      add(fileSessions, k, 1);
+      fileProject.set(k, s.project);
+    }
+    promptTexts.push(...(s.promptTexts ?? []));
+    friction.interrupts += s.interrupts ?? 0;
+    friction.rejections += s.rejections ?? 0;
+    friction.toolErrors += s.toolErrors ?? 0;
+    friction.commandErrors += s.commandErrors ?? 0;
+    friction.commandsRun += (s.tools.Bash ?? 0) + (s.tools.PowerShell ?? 0);
     for (const [k, v] of Object.entries(s.models)) add(models, modelLabel(k), v);
     for (const t of s.activity) {
       const d = new Date(t);
@@ -158,6 +273,8 @@ export function computeCodeStats(all: CodeSession[], range: Range): CodeStats | 
   const events = byHour.reduce((a, b) => a + b, 0);
   const toolCalls = [...tools.entries()].filter(([k]) => !HIDDEN_TOOLS.has(k)).reduce((a, [, v]) => a + v, 0);
   const hours = (m: number) => m / 3_600_000;
+  const share = (...names: string[]) => (toolCalls ? names.reduce((a, n) => a + (tools.get(n) ?? 0), 0) / toolCalls : 0);
+  const [topFile] = top(files, 1);
 
   return {
     sessions: sessions.length,
@@ -187,6 +304,17 @@ export function computeCodeStats(all: CodeSession[], range: Range): CodeStats | 
       hours: hours(biggest.ms),
       prompts: biggest.s.prompts,
       toolCalls: Object.entries(biggest.s.tools).filter(([k]) => !HIDDEN_TOOLS.has(k)).reduce((a, [, v]) => a + v, 0),
+    },
+    talk: talkStats(promptTexts),
+    friction,
+    mostEditedFile: topFile && topFile.count >= 2
+      ? { name: topFile.name.split(/[\\/]/).pop() ?? topFile.name, project: fileProject.get(topFile.name) ?? "", edits: topFile.count, sessions: fileSessions.get(topFile.name) ?? 1 }
+      : null,
+    toolMix: {
+      read: share("Read", "Grep", "Glob", "WebFetch", "WebSearch"),
+      edit: share("Edit", "MultiEdit", "Write", "NotebookEdit"),
+      run: share("Bash", "PowerShell"),
+      delegate: share("Agent", "Task"),
     },
   };
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { parseExport, parseFiles, mergeBundles, emptyBundle, ExportFormatError, ExportManifestError, commandPrograms } from "@/lib/parsers";
-import { activeMinutesByDay, computeCodeStats, computeMadeStats, durationLabel, modelLabel, sessionsSince } from "@/lib/codeStats";
+import { activeMinutesByDay, codePersona, computeCodeStats, computeMadeStats, durationLabel, modelLabel, sessionsSince, talkStats, type CodeStats } from "@/lib/codeStats";
+import { parseLocalClaudeCode } from "@/lib/parsers/code";
+import { guessOptions } from "@/lib/guess";
 import { filesFromFolderInput } from "@/components/collectFiles";
 import { parseChatGPT } from "@/lib/parsers/chatgpt";
 import { parseClaude } from "@/lib/parsers/claude";
@@ -313,5 +315,65 @@ describe("folder picking", () => {
     ];
     const list = paths.map((p) => ({ name: p.split("/").pop(), webkitRelativePath: p })) as unknown as FileList;
     expect(filesFromFolderInput(list).map((f) => f.webkitRelativePath)).toEqual(paths.slice(0, 2));
+  });
+});
+
+describe("Claude Code talk, friction and persona", () => {
+  const at = (m: number) => new Date(2026, 11, 1, 12, m).toISOString();
+  const base = { sessionId: "s1", cwd: "/home/me/app" };
+  const result = (id: string, content: string, isError: boolean, tur: unknown) =>
+    ({ ...base, type: "user", timestamp: at(9), toolUseResult: tur, message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content }] } });
+  const records = [
+    { ...base, type: "user", timestamp: at(0), message: { content: "please fix the build" } },
+    { ...base, type: "assistant", timestamp: at(1), message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm test" } }] } },
+    result("t1", "Exit code 1", true, "Error: Exit code 1"),
+    result("t1", "Exit code 1", true, "Error: Exit code 1"), // logged twice
+    { ...base, type: "assistant", timestamp: at(2), message: { id: "m2", content: [{ type: "tool_use", id: "t2", name: "Edit", input: { file_path: "a.ts", new_string: "x" } }] } },
+    result("t2", "The user doesn't want to proceed with this tool use. The tool use was rejected.", true, "User rejected tool use"),
+    { ...base, type: "user", timestamp: at(3), message: { content: [{ type: "text", text: "[Request interrupted by user]" }] } },
+    { ...base, type: "user", timestamp: at(4), message: { content: "yes" } },
+  ];
+
+  it("parses prompts, Esc presses, declined actions and failed commands", () => {
+    const [s] = parseLocalClaudeCode(records);
+    expect(s.promptTexts).toEqual(["please fix the build", "yes"]);
+    expect(s).toMatchObject({ prompts: 2, interrupts: 1, rejections: 1, toolErrors: 1, commandErrors: 1 });
+    const stats = computeCodeStats([s], { kind: "all" })!;
+    expect(stats.friction).toEqual({ interrupts: 1, rejections: 1, toolErrors: 1, commandErrors: 1, commandsRun: 1 });
+  });
+
+  it("finds go-to replies and prompting habits", () => {
+    const t = talkStats(["yes", "Yes!", "continue", "why is it STILL broken", "please add tests", "it doesn't work", "update the README and JSON"]);
+    expect(t.goTo).toEqual([{ text: "yes", count: 2 }]);
+    expect(t).toMatchObject({ please: 1, whys: 1, stillBroken: 2, caps: 1, longestWords: 5 });
+  });
+
+  it("picks the persona whose trait stands out most", () => {
+    const stats = (over: Partial<CodeStats>) => ({
+      sessions: 10, hours: 5, prompts: 100, lateNightPct: 0,
+      friction: { interrupts: 0, rejections: 0, toolErrors: 0, commandErrors: 0, commandsRun: 0 },
+      toolMix: { read: 0.2, edit: 0.2, run: 0.2, delegate: 0 },
+      talk: { shortShare: 0.1 },
+      ...over,
+    }) as CodeStats;
+    expect(codePersona(stats({})).name).toBe("The Builder");
+    expect(codePersona(stats({ lateNightPct: 40 })).name).toBe("The Night Shift Shipper");
+    expect(codePersona(stats({ toolMix: { read: 0.2, edit: 0.2, run: 0.2, delegate: 0.15 } })).name).toBe("The Delegator");
+  });
+});
+
+describe("guess choices", () => {
+  it("includes the answer and two distinct decoys, in order", () => {
+    for (const n of [1, 2, 3, 7, 10, 42, 1105, 10_000, 123_456]) {
+      const o = guessOptions(n);
+      expect(o).toHaveLength(3);
+      expect(o).toContain(n);
+      expect(new Set(o).size).toBe(3);
+      expect(o.every((x) => x >= 1)).toBe(true);
+      expect([...o].sort((a, b) => a - b)).toEqual(o);
+    }
+  });
+  it("doesn't always put the answer in the same place", () => {
+    expect(new Set([100, 101, 102].map((n) => guessOptions(n).indexOf(n))).size).toBe(3);
   });
 });

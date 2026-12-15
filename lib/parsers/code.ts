@@ -29,6 +29,16 @@ export interface CodeSession {
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Model id → replies. */
   models: Record<string, number>;
+  /** Text of each prompt, for "how you talk to Claude". Stays in the browser like everything else. */
+  promptTexts: string[];
+  /** Times you stopped Claude mid-reply (Esc). */
+  interrupts: number;
+  /** Tool uses you said no to. */
+  rejections: number;
+  /** Tool calls that came back with an error, not counting ones you said no to. */
+  toolErrors: number;
+  /** The shell commands among those errors. */
+  commandErrors: number;
 }
 
 export interface Artifact {
@@ -132,6 +142,7 @@ function emptySession(id: string, source: CodeSession["source"], project: string
     id, source, project, start: Infinity, end: -Infinity, activity: [], prompts: 0,
     tools: {}, commands: {}, files: {}, linesWritten: 0,
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, models: {},
+    promptTexts: [], interrupts: 0, rejections: 0, toolErrors: 0, commandErrors: 0,
   };
 }
 
@@ -167,6 +178,46 @@ function isPromptText(t: unknown): boolean {
   return s.length > 0 && !s.startsWith("<") && !s.startsWith("[Request interrupted");
 }
 
+/** Longest prompt text kept; enough for phrase stats without holding pasted logs. */
+const MAX_PROMPT_CHARS = 1000;
+const INTERRUPT = /^\[Request interrupted by user\]/;
+/** Claude Code's reply when you decline a tool use. */
+const REJECTED = /doesn't want to proceed with this tool use|^User rejected tool use/i;
+
+const blockText = (content: unknown): string =>
+  typeof content === "string" ? content
+  : Array.isArray(content) ? content.map((b) => (typeof (b as Rec)?.text === "string" ? (b as Rec).text : "")).join("\n")
+  : "";
+
+/**
+ * A user turn's own content: prompt text, Esc interrupts, and tool results (declined or failed).
+ * `toolNames` maps tool_use ids to tool names; `seenResults` drops results logged twice.
+ */
+function addUserTurn(s: CodeSession, blocks: Rec[], ts: number | null, toolNames: Map<string, string>, seenResults: Set<string>, countPrompt: boolean) {
+  for (const b of blocks) {
+    if (b?.type !== "tool_result") continue;
+    const id = typeof b.tool_use_id === "string" ? b.tool_use_id : null;
+    if (id) {
+      if (seenResults.has(id)) continue;
+      seenResults.add(id);
+    }
+    if (REJECTED.test(blockText(b.content).trimStart())) s.rejections++;
+    else if (b.is_error === true) {
+      s.toolErrors++;
+      if (id && SHELL_TOOLS.has(toolNames.get(id) ?? "")) s.commandErrors++;
+    }
+  }
+  const texts = blocks.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => (b.text as string).trim());
+  if (texts.some((t) => INTERRUPT.test(t))) s.interrupts++;
+  if (!countPrompt) return;
+  const prompt = texts.find(isPromptText);
+  if (prompt) {
+    s.prompts++;
+    s.promptTexts.push(prompt.slice(0, MAX_PROMPT_CHARS));
+    touch(s, ts);
+  }
+}
+
 function finish(sessions: Map<string, CodeSession>): CodeSession[] {
   return [...sessions.values()]
     .filter((s) => s.activity.length > 0)
@@ -185,6 +236,8 @@ export function parseLocalClaudeCode(records: unknown[]): CodeSession[] {
   const titles = new Map<string, string>();
   const seenMessages = new Set<string>();
   const seenTools = new Set<string>();
+  const toolNames = new Map<string, string>();
+  const seenResults = new Set<string>();
 
   for (const raw of records) {
     if (!raw || typeof raw !== "object") continue;
@@ -208,12 +261,10 @@ export function parseLocalClaudeCode(records: unknown[]): CodeSession[] {
     const ts = toMs(r.timestamp);
 
     if (r.type === "user") {
-      if (r.isMeta === true || "toolUseResult" in r) continue;
-      const texts = typeof content === "string" ? [content] : Array.isArray(content) ? content.map((b) => (b as Rec)?.text) : [];
-      if (texts.some(isPromptText)) {
-        s.prompts++;
-        touch(s, ts);
-      }
+      if (r.isMeta === true) continue;
+      const blocks = typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? (content as Rec[]) : [];
+      // Tool results ride on user records; only records without one can be prompts.
+      addUserTurn(s, blocks, ts, toolNames, seenResults, !("toolUseResult" in r));
       continue;
     }
 
@@ -237,6 +288,7 @@ export function parseLocalClaudeCode(records: unknown[]): CodeSession[] {
         if (key) {
           if (seenTools.has(key)) continue;
           seenTools.add(key);
+          toolNames.set(key, b.name);
         }
         addToolUse(s, b.name, b.input);
       }
@@ -257,6 +309,8 @@ export function isCloudTranscripts(data: unknown): data is { claude_code_cloud: 
 
 export function parseCloudClaudeCode(rows: Rec[]): CodeSession[] {
   const sessions = new Map<string, CodeSession>();
+  const toolNames = new Map<string, string>();
+  const seenResults = new Set<string>();
   for (const r of rows) {
     const sid = typeof r.session_id === "string" ? r.session_id : null;
     if (!sid) continue;
@@ -268,14 +322,12 @@ export function parseCloudClaudeCode(rows: Rec[]): CodeSession[] {
     const ts = toMs(r.created_at);
     const blocks = Array.isArray(r.content) ? (r.content as Rec[]) : [];
     if (r.role === "user") {
-      if (blocks.some((b) => b?.type === "text" && isPromptText(b.text))) {
-        s.prompts++;
-        touch(s, ts);
-      }
+      addUserTurn(s, blocks, ts, toolNames, seenResults, true);
     } else if (r.role === "assistant") {
       touch(s, ts);
       for (const b of blocks) {
         if (b?.type !== "tool_use" || typeof b.name !== "string") continue;
+        if (typeof b.id === "string") toolNames.set(b.id, b.name);
         let input: unknown = b.input;
         if (typeof input === "string") {
           try {

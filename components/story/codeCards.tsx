@@ -1,10 +1,40 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { durationLabel, type CodeStats } from "@/lib/codeStats";
+import { codePersona, durationLabel, type CodeStats } from "@/lib/codeStats";
 import { argmax, compact, dateLabel, fmt, hourLabel } from "@/lib/format";
 import type { CardDef } from "./cards";
+import { Guess } from "./Guess";
 import { AnimatedNumber, Bars, Big, Fine, Kicker, Pill, Reveal, Stat, Sub, THEMES } from "./primitives";
+
+/* Rough yardsticks for turning totals into something you can picture. */
+const WORK_WEEK_HOURS = 40;
+const MOVIE_HOURS = 2;
+const EPISODE_MINUTES = 22;
+const LINES_PER_PAGE = 50;
+const NOVEL_PAGES = 300;
+const WAR_AND_PEACE_TOKENS = 770_000; // ~580K words
+const NOVEL_TOKENS = 120_000; // ~90K words
+
+function timeYardstick(hours: number): string {
+  if (hours >= 2 * WORK_WEEK_HOURS) return `That’s ${(hours / WORK_WEEK_HOURS).toFixed(1)} full work weeks.`;
+  if (hours >= WORK_WEEK_HOURS) return "That’s a full-time work week, and then some.";
+  if (hours >= 2 * MOVIE_HOURS) return `That’s about ${Math.round(hours / MOVIE_HOURS)} movies back to back.`;
+  return `That’s about ${Math.max(1, Math.round((hours * 60) / EPISODE_MINUTES))} sitcom episodes.`;
+}
+
+function linesYardstick(lines: number): string {
+  const pages = lines / LINES_PER_PAGE;
+  if (pages >= 2 * NOVEL_PAGES) return `Printed out, that’s ${Math.floor(pages / NOVEL_PAGES)} novels’ worth of pages.`;
+  if (pages >= NOVEL_PAGES) return "Printed out, that’s as long as a novel.";
+  return `Printed out, that’s about ${fmt(Math.max(1, Math.round(pages)))} ${Math.round(pages) === 1 ? "page" : "pages"}.`;
+}
+
+function tokensYardstick(tokens: number): string {
+  if (tokens >= 2 * WAR_AND_PEACE_TOKENS) return `Enough text to read War and Peace ${fmt(Math.floor(tokens / WAR_AND_PEACE_TOKENS))} times over.`;
+  if (tokens >= WAR_AND_PEACE_TOKENS) return "That’s more text than all of War and Peace.";
+  return `About ${fmt(Math.max(1, Math.round(tokens / NOVEL_TOKENS)))} novels’ worth of text.`;
+}
 
 /** Horizontal bars for a ranked list (tools, languages, models). */
 function RankBars({ items, unit }: { items: { name: string; count: number }[]; unit: string }) {
@@ -71,6 +101,7 @@ export function buildCodeCards(opts: {
         <Reveal><Kicker>In {days} days you spent</Kicker></Reveal>
         <Reveal step={1}><Big className="text-7xl sm:text-8xl">{durationLabel(c.hours)}</Big></Reveal>
         <Reveal step={1.6}><Sub className="text-2xl">building with Claude Code{where}.</Sub></Reveal>
+        <Reveal step={2.1}><Sub className="text-lg text-white/75">{timeYardstick(c.hours)}</Sub></Reveal>
         <Reveal step={2.6}>
           <div className="grid grid-cols-3 gap-3 pt-2">
             <Stat value={fmt(c.sessions)} label={c.sessions === 1 ? "session" : "sessions"} />
@@ -113,17 +144,66 @@ export function buildCodeCards(opts: {
     });
   }
 
-  if (c.linesWritten > 0 || c.filesTouched > 0) {
+  const t = c.talk;
+  if (c.prompts > 0 && t.avgWords > 0) {
+    const habits: [number, string][] = [
+      [t.please, t.please === 1 ? "time you said please" : "times you said please"],
+      [t.thanks, t.thanks === 1 ? "thank-you" : "thank-yous"],
+      [t.whys, t.whys === 1 ? "time you asked why" : "times you asked why"],
+      [t.stillBroken, "“it still doesn’t work” moments"],
+      [t.caps, t.caps === 1 ? "prompt in ALL CAPS" : "prompts in ALL CAPS"],
+    ];
+    const shown = habits.filter(([n]) => n > 0).slice(0, 4);
+    cards.push({
+      id: "cc-talk",
+      theme: THEMES.sunset,
+      content: (
+        <>
+          <Reveal><Kicker>How you talk to Claude</Kicker></Reveal>
+          {t.goTo.length > 0 ? (
+            <>
+              <Reveal step={1}><Big className="text-5xl">Your go-to replies</Big></Reveal>
+              <Reveal step={1.6}>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {t.goTo.map((r, i) => (
+                    <span key={r.text} className={`rounded-full px-4 py-2 text-xl font-black ${i === 0 ? "bg-white text-black" : "bg-white/15"}`}>
+                      “{r.text}” <span className="text-base font-bold opacity-60">×{fmt(r.count)}</span>
+                    </span>
+                  ))}
+                </div>
+              </Reveal>
+            </>
+          ) : (
+            <Reveal step={1}><Big className="text-7xl">{fmt(t.avgWords)}</Big></Reveal>
+          )}
+          <Reveal step={2.4}>
+            <Sub className="text-lg">
+              {t.goTo.length > 0 ? <>Your prompts averaged <b>{fmt(t.avgWords)}</b> words</> : <>words per prompt, on average</>}
+              {t.longestWords > t.avgWords * 3 && <>, and your longest ran <b>{fmt(t.longestWords)}</b></>}.
+            </Sub>
+          </Reveal>
+          {shown.length > 0 && (
+            <Reveal step={3.2}>
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                {shown.map(([n, label]) => <Stat key={label} value={fmt(n)} label={label} />)}
+              </div>
+            </Reveal>
+          )}
+        </>
+      ),
+    });
+  }
+
+  if (c.linesWritten > 0) {
     cards.push({
       id: "cc-shipped",
       theme: THEMES.lime,
       content: (
-        <>
-          <Reveal><Kicker>Together you wrote</Kicker></Reveal>
-          <Reveal step={1}><Big className="text-7xl sm:text-8xl"><AnimatedNumber value={c.linesWritten} format={compact} /></Big></Reveal>
-          <Reveal step={1.5}><Sub>lines, across <b>{fmt(c.filesTouched)}</b> {c.filesTouched === 1 ? "file" : "files"}.</Sub></Reveal>
+        <Guess question="How many lines of code do you think Claude wrote for you?" actual={c.linesWritten} format={compact}>
+          <Reveal step={0.5}><Big className="text-7xl sm:text-8xl"><AnimatedNumber value={c.linesWritten} format={compact} /></Big></Reveal>
+          <Reveal step={1}><Sub>lines, across <b>{fmt(c.filesTouched)}</b> {c.filesTouched === 1 ? "file" : "files"}. {linesYardstick(c.linesWritten)}</Sub></Reveal>
           {c.languages.length > 0 && (
-            <Reveal step={2.5}>
+            <Reveal step={1.8}>
               <p className="pt-3 text-sm font-semibold uppercase tracking-[0.2em] text-white/60">Mostly in</p>
               <div className="flex flex-wrap gap-2 pt-2">
                 {c.languages.map((l, i) => (
@@ -132,27 +212,100 @@ export function buildCodeCards(opts: {
               </div>
             </Reveal>
           )}
-          <Reveal step={3.5}><Fine>Counts every line Claude wrote or rewrote in a file, including edits that were later changed again.</Fine></Reveal>
+          <Reveal step={2.4}><Fine>Counts every line Claude wrote or rewrote in a file, including edits that were later changed again.</Fine></Reveal>
+        </Guess>
+      ),
+    });
+  }
+
+  const f = c.mostEditedFile;
+  if (f) {
+    cards.push({
+      id: "cc-file",
+      theme: THEMES.ember,
+      content: (
+        <>
+          <Reveal><Kicker>The file that wouldn’t die</Kicker></Reveal>
+          <Reveal step={1}><Big className="break-all font-mono text-4xl sm:text-5xl">{f.name}</Big></Reveal>
+          <Reveal step={1.8}>
+            <Sub>
+              Edited <b>{fmt(f.edits)}</b> times{f.sessions > 1 && <> across <b>{fmt(f.sessions)}</b> sessions</>}
+              {f.project && <> in {f.project}</>}.
+            </Sub>
+          </Reveal>
+          <Reveal step={2.6}>
+            <Sub className="text-lg text-white/75">
+              {f.edits >= 50 ? "At this point it’s less a file and more a roommate." : f.edits >= 15 ? "It just kept needing one more tweak." : "Your most-reworked file this month."}
+            </Sub>
+          </Reveal>
         </>
       ),
     });
   }
 
-  if (c.tools.length > 0) {
+  if (c.tools.length > 0 && c.toolCalls > 0) {
     const cmd = c.commands[0];
+    const perCall = Math.round((c.hours * 3600) / c.toolCalls);
     cards.push({
       id: "cc-tools",
       theme: THEMES.violet,
       content: (
-        <>
-          <Reveal><Kicker>Your Claude Code toolbelt</Kicker></Reveal>
-          <Reveal step={1}><Big className="text-6xl"><AnimatedNumber value={c.toolCalls} /></Big></Reveal>
-          <Reveal step={1.5}><Sub>times Claude reached for a tool. Mostly:</Sub></Reveal>
-          <Reveal step={2.3}><RankBars items={c.tools.slice(0, 5)} unit="" /></Reveal>
+        <Guess question="How many times do you think Claude reached for a tool?" actual={c.toolCalls} format={compact}>
+          <Reveal step={0.5}><Big className="text-6xl"><AnimatedNumber value={c.toolCalls} /></Big></Reveal>
+          <Reveal step={1}>
+            <Sub>
+              tool calls{perCall >= 1 && <>, one every <b>{perCall}</b> seconds of active time</>}. Mostly:
+            </Sub>
+          </Reveal>
+          <Reveal step={1.6}><RankBars items={c.tools.slice(0, 4)} unit="" /></Reveal>
           {cmd && (
-            <Reveal step={3.5}>
+            <Reveal step={2.6}>
               <Sub className="text-lg">Most-run command: <code className="rounded-md bg-black/40 px-2 py-0.5 font-mono">{cmd.name}</code> ({fmt(cmd.count)}×)</Sub>
             </Reveal>
+          )}
+        </Guess>
+      ),
+    });
+  }
+
+  const fr = c.friction;
+  if (c.prompts > 0) {
+    const stops = fr.interrupts + fr.rejections;
+    const failRate = fr.commandsRun ? Math.round((fr.commandErrors / fr.commandsRun) * 100) : 0;
+    cards.push({
+      id: "cc-friction",
+      theme: THEMES.ocean,
+      content: (
+        <>
+          <Reveal><Kicker>You and Claude</Kicker></Reveal>
+          {stops === 0 ? (
+            <>
+              <Reveal step={1}><Big className="text-7xl">Total trust.</Big></Reveal>
+              <Reveal step={1.6}><Sub>You never once hit Esc or told Claude no.</Sub></Reveal>
+            </>
+          ) : (
+            <>
+              <Reveal step={1}><Big className="text-8xl"><AnimatedNumber value={stops} /></Big></Reveal>
+              <Reveal step={1.6}><Sub>{stops === 1 ? "time" : "times"} you stopped Claude or told it no.</Sub></Reveal>
+              <Reveal step={2.2}>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <Stat value={fmt(fr.interrupts)} label={fr.interrupts === 1 ? "Esc press mid-reply" : "Esc presses mid-reply"} />
+                  <Stat value={fmt(fr.rejections)} label={fr.rejections === 1 ? "action you declined" : "actions you declined"} />
+                </div>
+              </Reveal>
+            </>
+          )}
+          {fr.commandsRun > 0 && (
+            <Reveal step={3}>
+              <Sub className="text-lg">
+                {fr.commandErrors === 0
+                  ? <>And all <b>{fmt(fr.commandsRun)}</b> of Claude’s commands ran without an error. Show-off.</>
+                  : <>Claude’s commands failed <b>{fmt(fr.commandErrors)}</b> times out of {fmt(fr.commandsRun)} ({failRate}%), and it kept going every time.</>}
+              </Sub>
+            </Reveal>
+          )}
+          {fr.toolErrors > fr.commandErrors && (
+            <Reveal step={3.6}><Fine>{fmt(fr.toolErrors)} tool calls came back with an error in all, counting the commands.</Fine></Reveal>
           )}
         </>
       ),
@@ -206,7 +359,7 @@ export function buildCodeCards(opts: {
           {c.tokens.total > 0 && (
             <>
               <Reveal step={1}><Big className="text-7xl sm:text-8xl"><AnimatedNumber value={c.tokens.total} format={compact} /></Big></Reveal>
-              <Reveal step={1.5}><Sub>tokens went through Claude Code: it read {compact(c.tokens.input)} and wrote {compact(c.tokens.output)}.</Sub></Reveal>
+              <Reveal step={1.5}><Sub>tokens went through Claude Code: it read {compact(c.tokens.input)} and wrote {compact(c.tokens.output)}. {tokensYardstick(c.tokens.total)}</Sub></Reveal>
             </>
           )}
           {c.models.length > 0 && (
@@ -224,6 +377,21 @@ export function buildCodeCards(opts: {
       ),
     });
   }
+
+  const persona = codePersona(c);
+  cards.push({
+    id: "cc-persona",
+    theme: THEMES.violet,
+    content: (
+      <>
+        <Reveal><Kicker>Your Claude Code persona</Kicker></Reveal>
+        <Reveal step={1}><p className="text-8xl leading-none">{persona.emoji}</p></Reveal>
+        <Reveal step={1.8}><Big className="text-6xl">{persona.name}</Big></Reveal>
+        <Reveal step={2.6}><Sub>{persona.blurb}</Sub></Reveal>
+        {persona.why && <Reveal step={3.4}><p className="inline-block rounded-2xl bg-black/25 px-4 py-2 text-base font-semibold text-white/85 backdrop-blur-sm">{persona.why}</p></Reveal>}
+      </>
+    ),
+  });
 
   cards.push({ id: "cc-summary", theme: THEMES.night, content: opts.summarySlot });
   return cards;
